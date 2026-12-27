@@ -59,6 +59,15 @@ function selectedDifficulty() {
   return document.querySelector('input[name="difficulty"]:checked')?.value || "normal";
 }
 
+function escapeHtml(text) {
+  return String(text)
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
+}
+
 function showToast(text) {
   toastEl.hidden = false;
   toastEl.textContent = text;
@@ -131,9 +140,9 @@ function renderCollection() {
     card.className = `species-card${caught ? "" : " missing"}`;
     card.innerHTML = `
       <div class="swatch" style="background: linear-gradient(90deg, ${species.body}, ${species.belly})"></div>
-      <h3>${caught ? species.name : "Unknown lizard"}</h3>
-      <p>${caught ? species.latin : "Still missing"} · ${species.origin === "player" ? "made by you" : species.origin === "madeup" ? "made-up" : "real"}</p>
-      <p>${caught ? `${species.size} · ${species.feature}` : "Search the forest"}</p>
+      <h3>${caught ? escapeHtml(species.name) : "Unknown lizard"}</h3>
+      <p>${caught ? escapeHtml(species.latin) : "Still missing"} · ${species.origin === "player" ? "made by you" : species.origin === "madeup" ? "made-up" : "real"}</p>
+      <p>${caught ? `${escapeHtml(species.size)} · ${escapeHtml(species.feature)}` : "Search the forest"}</p>
     `;
     grid.appendChild(card);
   });
@@ -152,13 +161,13 @@ function renderCare() {
     row.className = "care-row";
     row.innerHTML = `
       <div>
-        <strong>${species.name}</strong>
+        <strong>${escapeHtml(species.name)}</strong>
         <p class="care-meters">Food ${Math.round(care.hunger)} · Water ${Math.round(care.thirst)} · Happy ${Math.round(care.happiness)}</p>
       </div>
       <div class="care-actions">
-        <button type="button" data-care="feed" data-id="${species.id}">Feed</button>
-        <button type="button" data-care="water" data-id="${species.id}">Water</button>
-        <button type="button" data-care="play" data-id="${species.id}">Play</button>
+        <button type="button" data-care="feed" data-id="${escapeHtml(species.id)}">Feed</button>
+        <button type="button" data-care="water" data-id="${escapeHtml(species.id)}">Water</button>
+        <button type="button" data-care="play" data-id="${escapeHtml(species.id)}">Play</button>
       </div>
     `;
     list.appendChild(row);
