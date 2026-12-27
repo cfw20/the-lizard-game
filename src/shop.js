@@ -107,12 +107,13 @@ export function itemOwned(game, item) {
 }
 
 export function canBuy(game, item) {
-  if (game.coins < item.price) return false;
-  if (item.kind === "net" && game.gear.net >= item.tier) return false;
-  if (item.kind === "shooter" && game.gear.shooter >= item.tier) return false;
-  if (item.kind === "flashlight" && game.gear.flashlight >= item.tier) return false;
-  if (item.kind === "trail" && game.gear.trail) return false;
-  if (item.kind === "net" && item.tier > game.gear.net + 1) return false;
-  if (item.kind === "shooter" && item.tier > game.gear.shooter + 1) return false;
-  return true;
+  return buyBlockReason(game, item) === "";
+}
+
+export function buyBlockReason(game, item) {
+  if (itemOwned(game, item)) return "Owned";
+  if (item.kind === "net" && item.tier > game.gear.net + 1) return "Buy the wide net first";
+  if (item.kind === "shooter" && item.tier > game.gear.shooter + 1) return "Buy the swift shooter first";
+  if (game.coins < item.price) return `Need ${item.price - game.coins} more coins`;
+  return "";
 }

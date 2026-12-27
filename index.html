@@ -72,7 +72,6 @@
           <p id="hud-hint">Click the forest to look around. WASD to walk. Space jumps. Aim and click to catch. On a phone or iPad, use the on-screen stick, look pad, and buttons.</p>
           <p id="hud-target"></p>
         </div>
-        <div id="toast" class="toast" hidden></div>
         <div id="touch-controls" hidden>
           <div id="move-stick" class="stick" aria-label="Walk">
             <div id="move-knob" class="knob"></div>
@@ -158,6 +157,7 @@
             <button class="close-btn" data-close="shop-panel" type="button">Close</button>
           </header>
           <p id="shop-summary" class="panel-summary"></p>
+          <p id="shop-status" class="shop-status" hidden></p>
           <div id="shop-list" class="shop-list"></div>
         </div>
       </section>
@@ -237,6 +237,7 @@
           <p id="wave-message"></p>
         </div>
       </section>
+      <div id="toast" class="toast" hidden></div>
     </div>
     <script type="module" src="/src/main.js"></script>
   </body>

@@ -17,6 +17,7 @@ import {
 } from "../src/state.js";
 import { LEVELS } from "../src/levels.js";
 import { currentSet } from "../src/species.js";
+import { buyBlockReason, SHOP_ITEMS } from "../src/shop.js";
 
 test("shop sells hints, better nets, better shooters, and nest boxes", () => {
   const game = createNewGame("normal");
@@ -31,6 +32,20 @@ test("shop sells hints, better nets, better shooters, and nest boxes", () => {
   assert.equal(game.gear.nests, 1);
   assert.equal(buyItem(game, "net-long").ok, true);
   assert.equal(game.gear.net, 3);
+});
+
+test("shop explains why a purchase is blocked and keeps a bought hint", () => {
+  const game = createNewGame("easy");
+  const wide = SHOP_ITEMS.find((item) => item.id === "net-wide");
+  const hint = SHOP_ITEMS.find((item) => item.id === "hint");
+  assert.equal(buyBlockReason(game, wide), "Need 2 more coins");
+  assert.equal(buyItem(game, "net-wide").ok, false);
+  assert.equal(game.coins, 20);
+  assert.equal(buyItem(game, "hint").ok, true);
+  assert.equal(game.gear.hints, 1);
+  assert.equal(buyBlockReason(game, hint), "");
+  game.coins = 22;
+  assert.equal(buyBlockReason(game, wide), "");
 });
 
 test("zoo and house grow after a catch and care upgrades", () => {

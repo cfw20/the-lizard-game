@@ -30,7 +30,7 @@ import {
   wildTotal,
   zooMeters,
 } from "./state.js";
-import { canBuy, flashlightStats, itemOwned, netStats, SHOP_ITEMS, shooterStats } from "./shop.js";
+import { buyBlockReason, canBuy, flashlightStats, itemOwned, netStats, SHOP_ITEMS, shooterStats } from "./shop.js";
 import { countByOrigin } from "./species.js";
 import { LEVELS, levelById } from "./levels.js";
 
@@ -93,6 +93,7 @@ function closePanels() {
   document.querySelectorAll(".panel").forEach((panel) => {
     panel.hidden = true;
   });
+  syncTouchControls();
 }
 
 function openPanel(id) {
@@ -100,6 +101,20 @@ function openPanel(id) {
   const panel = document.getElementById(id);
   if (panel) panel.hidden = false;
   if (document.pointerLockElement) document.exitPointerLock();
+  toastEl.hidden = true;
+  syncTouchControls();
+}
+
+function setShopStatus(text) {
+  const status = document.getElementById("shop-status");
+  if (!status) return;
+  status.hidden = !text;
+  status.textContent = text || "";
+}
+
+function announceShop(text) {
+  setShopStatus(text);
+  if (document.getElementById("shop-panel").hidden) showToast(text);
 }
 
 function updateHud() {
@@ -304,8 +319,14 @@ function renderShop() {
   list.innerHTML = "";
   SHOP_ITEMS.forEach((item) => {
     const owned = itemOwned(game, item);
+    const reason = buyBlockReason(game, item);
     const row = document.createElement("div");
     row.className = "shop-row";
+    const useButton = item.id === "hint" && game.gear.hints > 0
+      ? `<button type="button" data-use="hint">Use hint</button>`
+      : item.id === "bait" && game.gear.bait > 0
+        ? `<button type="button" data-use="bait">Use bait</button>`
+        : "";
     row.innerHTML = `
       <div>
         <strong>${item.name}</strong>
@@ -313,8 +334,9 @@ function renderShop() {
       </div>
       <div class="buy">
         <span>${item.price} coins</span>
-        <button type="button" data-buy="${item.id}" ${owned || !canBuy(game, item) ? "disabled" : ""}>
-          ${owned ? "Owned" : "Buy"}
+        ${useButton}
+        <button type="button" data-buy="${item.id}" class="${!owned && reason ? "unavailable" : ""}" ${owned ? "disabled" : ""}>
+          ${owned ? "Owned" : reason || "Buy"}
         </button>
       </div>
     `;
@@ -467,8 +489,25 @@ function giveHint() {
   hintBanner.hidden = false;
   hintBanner.textContent = `Hint: ${near.lizard.species.name} is ${place}, about ${Math.round(near.dist)} m away.`;
   hintTime = 8;
+  if (!document.getElementById("shop-panel").hidden) {
+    announceShop(hintBanner.textContent);
+    renderShop();
+  }
   saveGame(game);
   updateHud();
+}
+
+function useOwnedBait() {
+  if (!useBait(game)) {
+    announceShop("Buy lizard bait in the shop first.");
+    return false;
+  }
+  baitTime = 12;
+  saveGame(game);
+  updateHud();
+  announceShop("Bait is down. Nearby lizards slow down.");
+  if (!document.getElementById("shop-panel").hidden) renderShop();
+  return true;
 }
 
 function setupFlashlight() {
@@ -508,7 +547,7 @@ function wantsTouchControls() {
 
 function syncTouchControls() {
   const touch = document.getElementById("touch-controls");
-  touch.hidden = !(playing && wantsTouchControls());
+  touch.hidden = !(playing && wantsTouchControls() && !panelOpen());
 }
 
 function beginPlay(fromSave) {
@@ -637,6 +676,7 @@ document.getElementById("tool-light").addEventListener("click", () => {
 document.querySelectorAll("[data-close]").forEach((btn) => {
   btn.addEventListener("click", () => {
     document.getElementById(btn.dataset.close).hidden = true;
+    syncTouchControls();
   });
 });
 
@@ -767,24 +807,37 @@ function bindTouchControls() {
 bindTouchControls();
 
 document.getElementById("shop-list").addEventListener("click", (e) => {
-  const btn = e.target.closest("button[data-buy]");
-  if (!btn) return;
-  const result = buyItem(game, btn.dataset.buy);
-  if (!result.ok) {
-    showToast("You cannot buy that yet.");
+  const useBtn = e.target.closest("button[data-use]");
+  if (useBtn) {
+    if (useBtn.dataset.use === "hint") giveHint();
+    if (useBtn.dataset.use === "bait") useOwnedBait();
     return;
   }
-  if (result.item.id === "hint") giveHint();
-  if (result.item.id === "bait" && useBait(game)) {
-    baitTime = 12;
-    showToast("Bait is down. Nearby lizards slow down.");
+  const btn = e.target.closest("button[data-buy]");
+  if (!btn || btn.disabled) return;
+  const item = SHOP_ITEMS.find((entry) => entry.id === btn.dataset.buy);
+  const blocked = item ? buyBlockReason(game, item) : "That shop item is missing.";
+  if (blocked) {
+    announceShop(blocked === "Owned" ? `${item.name} is already owned.` : `${item.name}: ${blocked}.`);
+    return;
+  }
+  const result = buyItem(game, btn.dataset.buy);
+  if (!result.ok) {
+    const reason = item ? buyBlockReason(game, item) : "You cannot buy that yet.";
+    announceShop(reason || "You cannot buy that yet.");
+    return;
   }
   if (result.item.kind === "flashlight") setupFlashlight();
   renderShop();
   refreshZoo();
   updateHud();
   saveGame(game);
-  showToast(`Bought ${result.item.name}.`);
+  const ready = result.item.id === "hint"
+    ? "Bought Forest hint. Use it from the shop, or press N."
+    : result.item.id === "bait"
+      ? "Bought Lizard bait. Use it from the shop when you want lizards to slow down."
+      : `Bought ${result.item.name}.`;
+  announceShop(ready);
 });
 
 document.getElementById("create-form").addEventListener("submit", (e) => {
