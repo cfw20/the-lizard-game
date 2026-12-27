@@ -62,6 +62,7 @@ let hintTime = 0;
 let playing = false;
 let toastTimer = 0;
 let projectiles = [];
+let weaponHand = null;
 let lastZoo = 0;
 let lastHouse = 0;
 let clock = new THREE.Clock();
@@ -384,28 +385,111 @@ function tryCatch(lizard, chanceBonus = 0) {
   return true;
 }
 
+function shotMaterial(kind) {
+  const color = kind === "special" ? "#ffd56a" : kind === "shooter" ? "#d9ffb0" : "#f4ffe8";
+  return new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide });
+}
+
+function ensureWeaponHand() {
+  if (weaponHand) return weaponHand;
+  weaponHand = new THREE.Group();
+  const grip = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.025, 0.03, 0.28, 6),
+    new THREE.MeshBasicMaterial({ color: "#c4a574" }),
+  );
+  grip.rotation.x = Math.PI / 2.4;
+  const hoop = new THREE.Mesh(
+    new THREE.TorusGeometry(0.09, 0.012, 6, 14),
+    new THREE.MeshBasicMaterial({ color: "#e7f3dc" }),
+  );
+  hoop.position.set(0, 0.02, -0.16);
+  weaponHand.add(grip, hoop);
+  weaponHand.position.set(0.34, -0.28, -0.62);
+  camera.add(weaponHand);
+  return weaponHand;
+}
+
+function makeShotMesh(kind) {
+  const group = new THREE.Group();
+  const mat = shotMaterial(kind);
+  if (kind === "shooter") {
+    const ball = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 10), mat);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.36, 0.03, 6, 16), mat);
+    group.add(ball, ring);
+    return group;
+  }
+  const radius = kind === "special" ? 0.56 : 0.42;
+  const hoop = new THREE.Mesh(new THREE.TorusGeometry(radius, 0.035, 6, 18), mat);
+  group.add(hoop);
+  for (let i = 0; i < 4; i += 1) {
+    const strand = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, radius * 1.9, 5), mat);
+    strand.rotation.z = (i * Math.PI) / 4;
+    group.add(strand);
+  }
+  if (kind === "special") {
+    const star = new THREE.Mesh(new THREE.OctahedronGeometry(0.18), mat);
+    group.add(star);
+  }
+  return group;
+}
+
+function placeRope(rope, from, to) {
+  const dir = to.clone().sub(from);
+  const len = Math.max(0.05, dir.length());
+  rope.position.copy(from).add(to).multiplyScalar(0.5);
+  rope.scale.set(1, len, 1);
+  rope.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+}
+
+function launchShot(kind, stats) {
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  const hand = ensureWeaponHand();
+  const from = new THREE.Vector3();
+  hand.getWorldPosition(from);
+  const mesh = makeShotMesh(kind);
+  mesh.position.copy(from).addScaledVector(dir, 0.55);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir);
+  scene.add(mesh);
+  let rope = null;
+  if (kind !== "shooter") {
+    rope = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.018, 0.018, 1, 5),
+      shotMaterial(kind),
+    );
+    scene.add(rope);
+    placeRope(rope, from, mesh.position);
+  }
+  projectiles.push({
+    kind,
+    mesh,
+    rope,
+    vel: dir.clone().multiplyScalar(stats.speed),
+    life: stats.range / stats.speed,
+    stats,
+    missed: kind === "net" ? "No lizard in range. Get closer, aim, and try again." : "",
+  });
+}
+
+function clearProjectiles() {
+  for (const shot of projectiles) {
+    scene.remove(shot.mesh);
+    if (shot.rope) scene.remove(shot.rope);
+  }
+  projectiles = [];
+}
+
 function fireNet() {
   const stats = netStats(game.gear.net);
-  const lizard = field.aimed(camera, stats.range + stats.radius);
-  tryCatch(lizard, stats.catchBonus);
+  launchShot("net", {
+    ...stats,
+    speed: 8,
+    range: stats.range + 0.8,
+  });
 }
 
 function fireShooter() {
-  const stats = shooterStats(game.gear.shooter);
-  const dir = new THREE.Vector3();
-  camera.getWorldDirection(dir);
-  const mesh = new THREE.Mesh(
-    new THREE.SphereGeometry(0.12, 8, 8),
-    new THREE.MeshStandardMaterial({ color: "#d7e8c8", emissive: "#8fbf7a", emissiveIntensity: 0.8 }),
-  );
-  mesh.position.copy(camera.position).add(dir.clone().multiplyScalar(0.6));
-  scene.add(mesh);
-  projectiles.push({
-    mesh,
-    vel: dir.multiplyScalar(stats.speed),
-    life: stats.range / stats.speed,
-    stats,
-  });
+  launchShot("shooter", shooterStats(game.gear.shooter));
 }
 
 function updateProjectiles(dt) {
@@ -413,17 +497,25 @@ function updateProjectiles(dt) {
     const shot = projectiles[i];
     shot.life -= dt;
     shot.mesh.position.addScaledVector(shot.vel, dt);
+    shot.mesh.rotateZ(dt * 4);
+    if (shot.rope) {
+      const from = new THREE.Vector3();
+      ensureWeaponHand().getWorldPosition(from);
+      placeRope(shot.rope, from, shot.mesh.position);
+    }
     let hit = null;
     for (const lizard of field.lizards) {
-      if (shot.mesh.position.distanceTo(lizard.mesh.position) < shot.stats.radius + 0.35) {
+      if (shot.mesh.position.distanceTo(lizard.mesh.position) < shot.stats.radius + 0.45) {
         hit = lizard;
         break;
       }
     }
     if (hit || shot.life <= 0) {
       scene.remove(shot.mesh);
+      if (shot.rope) scene.remove(shot.rope);
       projectiles.splice(i, 1);
       if (hit) tryCatch(hit, shot.stats.catchBonus);
+      else if (shot.missed) showToast(shot.missed);
     }
   }
 }
@@ -434,25 +526,14 @@ function fireSpecial() {
     showToast(`Star net needs ${special.left} more catch${special.left === 1 ? "" : "es"}.`);
     return;
   }
-  const lizard = field.aimed(camera, 180, 0.86);
-  if (!lizard) {
-    showToast("Aim the star net at a lizard. It reaches any distance.");
-    return;
-  }
   consumeSpecial(game);
-  const dir = new THREE.Vector3();
-  camera.getWorldDirection(dir);
-  const dist = camera.position.distanceTo(lizard.mesh.position);
-  const beam = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.05, 0.12, dist, 8),
-    new THREE.MeshStandardMaterial({ color: "#f0e2b0", emissive: "#d7b15a", emissiveIntensity: 1.2 }),
-  );
-  beam.position.copy(camera.position).add(dir.clone().multiplyScalar(dist / 2));
-  beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
-  scene.add(beam);
-  window.setTimeout(() => scene.remove(beam), 280);
-  tryCatch(lizard, 0.4);
-  game.specialCharge = 0;
+  launchShot("special", {
+    range: 180,
+    speed: 28,
+    radius: 1.4,
+    catchBonus: 0.4,
+  });
+  projectiles[projectiles.length - 1].missed = "The star net flew past. Aim at a lizard and try again after 10 catches.";
   updateHud();
   saveGame(game);
 }
@@ -518,6 +599,7 @@ function setupFlashlight() {
   flashlight.target.position.set(0, 0, -1);
   camera.add(flashlight);
   camera.add(flashlight.target);
+  ensureWeaponHand();
 }
 
 function startWorld() {
@@ -536,7 +618,7 @@ function startWorld() {
   lastZoo = 0;
   lastHouse = 0;
   refreshZoo();
-  projectiles = [];
+  clearProjectiles();
 }
 
 function wantsTouchControls() {
@@ -1237,6 +1319,19 @@ window.__lizardGame = {
     this.lookAtNearest();
     fireSpecial();
     return specialStatus(game);
+  },
+  fireCurrent() {
+    useCatch();
+    return this.shotsInFlight();
+  },
+  shotsInFlight() {
+    return projectiles.map((shot) => ({
+      kind: shot.kind,
+      x: shot.mesh.position.x,
+      y: shot.mesh.position.y,
+      z: shot.mesh.position.z,
+      life: shot.life,
+    }));
   },
   bagState() {
     return {
