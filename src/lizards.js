@@ -95,7 +95,7 @@ function addPatagia(group, species, glow) {
     }
     wing.scale.z = side;
     wing.userData.side = side;
-    wing.position.set(0.02, 0.03, side * 0.1);
+    wing.position.set(0.04, 0.14, side * 0.13);
     return wing;
   }
 
@@ -168,54 +168,140 @@ function skinTexture(species) {
   return texture;
 }
 
-function addSplayedLeg(group, material, x, side, kind) {
+function limbBetween(material, from, to, radius) {
+  const start = new THREE.Vector3(...from);
+  const end = new THREE.Vector3(...to);
+  const dir = end.clone().sub(start);
+  const len = Math.max(0.02, dir.length());
+  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(radius * 0.82, radius, len, 7), material);
+  mesh.position.copy(start).add(end).multiplyScalar(0.5);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+  return mesh;
+}
+
+function addSplayedLeg(group, material, side, kind, front, hang = false) {
   const leg = new THREE.Group();
-  leg.position.set(x, 0.0, side * 0.08);
-  const thick = kind === "skink" ? 0.85 : kind === "gecko" ? 0.9 : 1;
-  const reach = kind === "horned" ? 1.15 : 1;
+  const thick = kind === "skink" ? 0.85 : kind === "gecko" ? 0.95 : 1;
+  const reach = kind === "horned" ? 1.12 : 1;
+  const hip = front
+    ? [0.18, 0.14, side * 0.15]
+    : [-0.2, 0.14, side * 0.15];
+  const knee = front
+    ? [0.2, hang ? 0.03 : 0.055, side * (hang ? 0.26 : 0.27) * reach]
+    : [-0.28, hang ? 0.03 : 0.05, side * (hang ? 0.26 : 0.27) * reach];
+  const ankle = front
+    ? [0.25, hang ? -0.07 : 0.028, side * (hang ? 0.34 : 0.36) * reach]
+    : [-0.18, hang ? -0.07 : 0.026, side * (hang ? 0.34 : 0.36) * reach];
+  const footAt = front
+    ? [0.3, hang ? -0.11 : 0.016, side * (hang ? 0.4 : 0.4) * reach]
+    : [-0.12, hang ? -0.11 : 0.016, side * (hang ? 0.4 : 0.4) * reach];
 
-  const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.055 * thick, 8, 6), material);
-  shoulder.scale.set(1.15, 0.8, 1);
-  shoulder.position.set(0, -0.01, side * 0.05);
+  const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.05 * thick, 8, 6), material);
+  shoulder.position.set(...hip);
   leg.add(shoulder);
+  leg.add(limbBetween(material, hip, knee, 0.04 * thick));
+  const kneeBall = new THREE.Mesh(new THREE.SphereGeometry(0.032 * thick, 7, 6), material);
+  kneeBall.position.set(...knee);
+  leg.add(kneeBall);
+  leg.add(limbBetween(material, knee, ankle, 0.028 * thick));
+  const ankleBall = new THREE.Mesh(new THREE.SphereGeometry(0.024 * thick, 7, 6), material);
+  ankleBall.position.set(...ankle);
+  leg.add(ankleBall);
+  leg.add(limbBetween(material, ankle, footAt, 0.022 * thick));
 
-  const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.038 * thick, 0.05 * thick, 0.28, 8), material);
-  upper.rotation.x = side * (Math.PI / 2.15);
-  upper.position.set(0.01, -0.02, side * 0.16 * reach);
-  leg.add(upper);
-
-  const lower = new THREE.Mesh(new THREE.CylinderGeometry(0.026 * thick, 0.034 * thick, 0.2, 7), material);
-  lower.position.set(0.04, -0.075, side * 0.32 * reach);
-  lower.rotation.x = side * 0.85;
-  lower.rotation.z = -0.2;
-  leg.add(lower);
-
-  const foot = new THREE.Mesh(new THREE.SphereGeometry(0.046, 7, 6), material);
-  foot.scale.set(1.8, 0.34, 1.05);
-  foot.position.set(0.07, -0.145, side * 0.46 * reach);
+  const foot = new THREE.Mesh(new THREE.SphereGeometry(0.03, 8, 6), material);
+  foot.scale.set(1.9, 0.42, 1.05);
+  foot.position.set(footAt[0] + 0.02, footAt[1], footAt[2]);
   leg.add(foot);
 
   const toeCount = kind === "horned" ? 4 : 5;
+  const toeLen = kind === "gecko" ? 0.1 : 0.125;
   for (let i = 0; i < toeCount; i += 1) {
     const spread = i - (toeCount - 1) / 2;
-    const toe = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.018, kind === "gecko" ? 0.12 : 0.16, 5), material);
-    toe.rotation.x = side * (Math.PI / 2);
-    toe.rotation.z = spread * 0.42;
-    toe.position.set(0.09 + spread * 0.02, -0.15, side * 0.58 * reach);
-    leg.add(toe);
-    const claw = new THREE.Mesh(new THREE.ConeGeometry(0.009, 0.04, 4), material);
-    claw.rotation.x = side * (Math.PI / 2);
-    claw.position.set(0.11 + spread * 0.02, -0.15, side * 0.68 * reach);
+    const angle = spread * 0.2;
+    const toeRoot = [footAt[0] + 0.03, footAt[1], footAt[2] + spread * 0.008];
+    const toeEnd = [
+      footAt[0] + 0.03 + Math.cos(angle) * toeLen,
+      footAt[1] - (hang ? 0.012 : 0.002),
+      footAt[2] + Math.sin(angle) * toeLen,
+    ];
+    leg.add(limbBetween(material, toeRoot, toeEnd, 0.013));
+    const claw = new THREE.Mesh(new THREE.ConeGeometry(0.008, 0.03, 4), material);
+    claw.position.set(toeEnd[0] + 0.016, toeEnd[1], toeEnd[2]);
+    claw.rotation.z = -Math.PI / 2;
     leg.add(claw);
-    if (kind === "gecko") {
-      const pad = new THREE.Mesh(new THREE.SphereGeometry(0.014, 6, 5), material);
-      pad.scale.set(1.2, 0.4, 0.8);
-      pad.position.set(0.075 + spread * 0.012, -0.145, side * 0.47 * reach);
-      leg.add(pad);
-    }
   }
 
   group.add(leg);
+}
+
+function loftBody(sections, material) {
+  const radial = 14;
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const indices = [];
+  sections.forEach((section, si) => {
+    for (let i = 0; i <= radial; i += 1) {
+      const angle = (i / radial) * Math.PI * 2;
+      const ny = Math.cos(angle);
+      const nz = Math.sin(angle);
+      positions.push(section.x, section.y + ny * section.ry, (section.z || 0) + nz * section.rz);
+      normals.push(0, ny, nz);
+      uvs.push(si / Math.max(1, sections.length - 1), i / radial);
+    }
+  });
+  for (let s = 0; s < sections.length - 1; s += 1) {
+    for (let i = 0; i < radial; i += 1) {
+      const a = s * (radial + 1) + i;
+      const b = a + radial + 1;
+      indices.push(a, b, a + 1, b, b + 1, a + 1);
+    }
+  }
+  const start = sections[0];
+  const startCenter = positions.length / 3;
+  positions.push(start.x, start.y, start.z || 0);
+  normals.push(-1, 0, 0);
+  uvs.push(0, 0.5);
+  for (let i = 0; i < radial; i += 1) indices.push(startCenter, i + 1, i);
+  const last = sections.length - 1;
+  const end = sections[last];
+  const endCenter = positions.length / 3;
+  const base = last * (radial + 1);
+  positions.push(end.x, end.y, end.z || 0);
+  normals.push(1, 0, 0);
+  uvs.push(1, 0.5);
+  for (let i = 0; i < radial; i += 1) indices.push(endCenter, base + i, base + i + 1);
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geo.setIndex(indices);
+  geo.computeVertexNormals();
+  return new THREE.Mesh(geo, material);
+}
+
+function animalSections(kind, flying, wide, tall) {
+  const tail = kind === "skink" ? 0.86 : kind === "monitor" ? 1.14 : flying ? 1.06 : 1;
+  const snout = kind === "monitor" ? 0.12 : kind === "skink" ? 0.03 : 0.07;
+  const skullY = kind === "chameleon" ? 0.215 : 0.188;
+  const skullH = kind === "chameleon" ? 0.105 : kind === "horned" ? 0.07 : 0.09;
+  const skullW = kind === "horned" ? 0.135 : kind === "gecko" || kind === "chameleon" ? 0.12 : 0.112;
+  return [
+    { x: -1.24 * tail, y: 0.066, z: 0.05 * tail, ry: 0.007, rz: 0.008 },
+    { x: -1.02 * tail, y: 0.076, z: 0.04 * tail, ry: 0.016 * tall, rz: 0.018 * wide },
+    { x: -0.8 * tail, y: 0.088, z: 0.026 * tail, ry: 0.03 * tall, rz: 0.034 * wide },
+    { x: -0.58 * tail, y: 0.104, z: 0.012 * tail, ry: 0.046 * tall, rz: 0.054 * wide },
+    { x: -0.4, y: 0.122, ry: 0.064 * tall, rz: 0.076 * wide },
+    { x: -0.24, y: 0.155, ry: 0.112 * tall, rz: 0.168 * wide },
+    { x: -0.08, y: 0.175, ry: 0.136 * tall, rz: 0.108 * wide },
+    { x: 0.08, y: 0.188, ry: 0.148 * tall, rz: 0.178 * wide },
+    { x: 0.22, y: 0.166, ry: 0.118 * tall, rz: 0.16 * wide },
+    { x: 0.33, y: 0.15, ry: 0.042 * tall, rz: 0.046 * wide },
+    { x: 0.43, y: skullY, ry: skullH * tall, rz: skullW * wide },
+    { x: 0.55, y: 0.168, ry: 0.05 * tall, rz: 0.066 * wide },
+    { x: 0.66 + snout, y: 0.152, ry: 0.022 * tall, rz: 0.026 * wide },
+  ];
 }
 
 function addEye(group, kind, x, y, z, glow) {
@@ -275,134 +361,86 @@ export function createLizardMesh(species, glow) {
   });
 
   const flying = canFly(species);
-  const bodyWide = kind === "horned" ? 1.28 : kind === "skink" ? 0.9 : flying ? 0.92 : 1;
-  const bodyTall = kind === "skink" ? 0.78 : flying ? 0.82 : 0.9;
+  const wide = kind === "horned" ? 1.22 : kind === "skink" ? 0.94 : flying ? 1.02 : 1;
+  const tall = kind === "skink" ? 0.9 : flying ? 0.96 : 1;
+  const snoutLen = kind === "monitor" ? 0.2 : kind === "skink" ? 0.12 : 0.16;
+  const sections = animalSections(kind, flying, wide, tall);
+  const snoutTip = sections[sections.length - 1];
 
-  function blob(material, sx, sy, sz, x, y, z) {
-    const mesh = new THREE.Mesh(new THREE.SphereGeometry(1, 14, 10), material);
-    mesh.scale.set(sx, sy, sz);
-    mesh.position.set(x, y, z);
-    group.add(mesh);
-    return mesh;
-  }
+  group.add(loftBody(sections, bodyMat));
 
-  blob(bodyMat, 0.34, 0.085 * bodyTall, 0.145 * bodyWide, -0.02, 0.03, 0);
-  blob(bodyMat, 0.16, 0.1 * bodyTall, 0.175 * bodyWide, -0.24, 0.032, 0);
-  blob(bodyMat, 0.17, 0.105 * bodyTall, 0.185 * bodyWide, 0.22, 0.036, 0);
-  blob(bellyMat, 0.28, 0.045, 0.12 * bodyWide, 0.0, -0.03, 0);
-  blob(bodyMat, 0.1, 0.048, 0.062, 0.42, 0.042, 0);
+  const belly = loftBody([
+    { x: -0.18, y: 0.078, ry: 0.032, rz: 0.078 * wide },
+    { x: 0.02, y: 0.072, ry: 0.038, rz: 0.088 * wide },
+    { x: 0.18, y: 0.082, ry: 0.03, rz: 0.08 * wide },
+  ], bellyMat);
+  group.add(belly);
 
-  const headW = kind === "horned" ? 0.17 : kind === "gecko" || kind === "chameleon" ? 0.14 : 0.125;
-  const headH = kind === "chameleon" ? 0.11 : kind === "horned" ? 0.06 : 0.072;
-  const headL = kind === "monitor" ? 0.15 : 0.12;
-  blob(bodyMat, headL, headH, headW, 0.6, kind === "chameleon" ? 0.08 : 0.058, 0);
-  blob(bodyMat, 0.045, headH * 0.75, headW * 0.7, 0.68, 0.042, 0.075);
-  blob(bodyMat, 0.045, headH * 0.75, headW * 0.7, 0.68, 0.042, -0.075);
-
-  const snoutLen = kind === "monitor" ? 0.22 : kind === "skink" ? 0.13 : 0.17;
-  const snout = new THREE.Mesh(new THREE.ConeGeometry(kind === "horned" ? 0.07 : 0.05, snoutLen, 8), bodyMat);
-  snout.rotation.z = -Math.PI / 2;
-  snout.scale.set(1, 1, 0.72);
-  snout.position.set(0.74 + snoutLen * 0.42, 0.038, 0);
-  group.add(snout);
-
-  const jaw = new THREE.Mesh(new THREE.SphereGeometry(1, 10, 8), bellyMat);
-  jaw.scale.set(snoutLen * 0.7, 0.026, 0.046);
-  jaw.position.set(0.74 + snoutLen * 0.28, 0.008, 0);
+  const jaw = new THREE.Mesh(new THREE.SphereGeometry(1, 8, 6), bellyMat);
+  jaw.scale.set(snoutLen * 0.55, 0.022, 0.04);
+  jaw.position.set(0.58, 0.128, 0);
   group.add(jaw);
 
-  const mouth = new THREE.Mesh(new THREE.BoxGeometry(snoutLen * 0.9, 0.01, 0.075), darkMat);
-  mouth.position.set(0.76 + snoutLen * 0.28, 0.024, 0);
+  const mouth = new THREE.Mesh(new THREE.BoxGeometry(snoutLen * 0.8, 0.008, 0.055), darkMat);
+  mouth.position.set(snoutTip.x - 0.04, 0.142, 0);
   group.add(mouth);
 
-  const eyeX = 0.64;
-  const eyeY = kind === "chameleon" ? 0.13 : 0.1;
-  const eyeZ = headW * 0.78;
+  const eyeX = 0.44;
+  const eyeY = kind === "chameleon" ? 0.25 : 0.215;
+  const eyeZ = (kind === "horned" ? 0.12 : 0.1) * wide;
   addEye(group, kind, eyeX, eyeY, eyeZ, glow);
   addEye(group, kind, eyeX, eyeY, -eyeZ, glow);
-  const browL = blob(bodyMat, 0.045, 0.018, 0.03, eyeX, eyeY + 0.03, eyeZ * 0.72);
-  const browR = blob(bodyMat, 0.045, 0.018, 0.03, eyeX, eyeY + 0.03, -eyeZ * 0.72);
-  browL.rotation.z = -0.2;
-  browR.rotation.z = -0.2;
 
-  const nostrilX = 0.78 + snoutLen * 0.7;
-  const nostrilL = new THREE.Mesh(new THREE.SphereGeometry(0.012, 5, 4), darkMat);
+  const nostrilL = new THREE.Mesh(new THREE.SphereGeometry(0.011, 5, 4), darkMat);
   const nostrilR = nostrilL.clone();
-  nostrilL.position.set(nostrilX, 0.045, 0.022);
-  nostrilR.position.set(nostrilX, 0.045, -0.022);
+  nostrilL.position.set(snoutTip.x - 0.02, snoutTip.y + 0.012, 0.016);
+  nostrilR.position.set(snoutTip.x - 0.02, snoutTip.y + 0.012, -0.016);
   group.add(nostrilL, nostrilR);
 
   if (kind === "chameleon") {
-    const casque = new THREE.Mesh(new THREE.ConeGeometry(0.07, 0.16, 6), bodyMat);
-    casque.position.set(0.7, 0.18, 0);
+    const casque = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.13, 6), bodyMat);
+    casque.position.set(0.42, 0.3, 0);
     group.add(casque);
   }
 
-  const tailScale = kind === "skink" ? 0.8 : kind === "monitor" ? 1.2 : flying ? 1.05 : 1;
-  const tailParts = [
-    { x: -0.46, r: 0.1, len: 0.26 },
-    { x: -0.7, r: 0.07, len: 0.26 },
-    { x: -0.94, r: 0.046, len: 0.26 },
-    { x: -1.18, r: 0.028, len: 0.24 },
-    { x: -1.4, r: 0.014, len: 0.22 },
-  ];
-  tailParts.forEach((part, index) => {
-    const segment = new THREE.Mesh(
-      new THREE.CylinderGeometry(part.r * 0.62 * tailScale, part.r * tailScale, part.len, 8),
-      bodyMat,
-    );
-    segment.rotation.z = Math.PI / 2;
-    segment.position.set(part.x * tailScale, 0.02 - index * 0.004, index * 0.018);
-    group.add(segment);
-  });
-  const tailTip = new THREE.Mesh(new THREE.ConeGeometry(0.012, 0.24, 6), bodyMat);
-  tailTip.rotation.z = Math.PI / 2;
-  tailTip.position.set(-1.58 * tailScale, 0.012, 0.06);
-  group.add(tailTip);
-
-  addSplayedLeg(group, bodyMat, 0.28, 1, kind);
-  addSplayedLeg(group, bodyMat, 0.28, -1, kind);
-  addSplayedLeg(group, bodyMat, -0.26, 1, kind);
-  addSplayedLeg(group, bodyMat, -0.26, -1, kind);
+  const hang = flying;
+  addSplayedLeg(group, bodyMat, 1, kind, true, hang);
+  addSplayedLeg(group, bodyMat, -1, kind, true, hang);
+  addSplayedLeg(group, bodyMat, 1, kind, false, hang);
+  addSplayedLeg(group, bodyMat, -1, kind, false, hang);
 
   if (species.feature === "crest" || species.feature === "sail" || (kind === "iguana" && !flying)) {
-    const tall = species.feature === "sail" ? 0.28 : 0.13;
-    const crest = new THREE.Mesh(
-      new THREE.BoxGeometry(species.feature === "sail" ? 0.7 : 0.46, tall, 0.025),
-      bellyMat,
-    );
-    crest.position.set(0.08, 0.16, 0);
-    group.add(crest);
-    for (let i = 0; i < 5; i += 1) {
-      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.018, tall * 0.7, 4), bellyMat);
-      spike.position.set(-0.12 + i * 0.08, 0.16 + tall * 0.45, 0);
+    const crestH = species.feature === "sail" ? 0.22 : 0.09;
+    for (let i = 0; i < 7; i += 1) {
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.016, crestH, 4), bellyMat);
+      spike.position.set(-0.16 + i * 0.055, 0.3 + crestH * 0.15, 0);
       group.add(spike);
     }
   }
   if (species.feature === "frill") {
-    const frill = new THREE.Mesh(new THREE.CircleGeometry(0.22, 14), bellyMat);
-    frill.position.set(0.58, 0.05, 0);
+    const frill = new THREE.Mesh(new THREE.CircleGeometry(0.2, 14), bellyMat);
+    frill.position.set(0.36, 0.18, 0);
     frill.rotation.y = Math.PI / 2;
     group.add(frill);
   }
   if (species.feature === "horns" || kind === "horned") {
-    const hornGeo = new THREE.ConeGeometry(0.022, 0.14, 5);
+    const hornGeo = new THREE.ConeGeometry(0.02, 0.12, 5);
     const hornL = new THREE.Mesh(hornGeo, bellyMat);
     const hornR = hornL.clone();
-    hornL.position.set(0.72, 0.16, 0.07);
-    hornR.position.set(0.72, 0.16, -0.07);
+    hornL.position.set(0.58, 0.18, 0.06);
+    hornR.position.set(0.58, 0.18, -0.06);
     group.add(hornL, hornR);
     if (kind === "horned") {
       for (let i = 0; i < 6; i += 1) {
         const spike = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.07, 4), bellyMat);
-        spike.position.set(-0.2 + i * 0.1, 0.12, i % 2 === 0 ? 0.12 : -0.12);
+        spike.position.set(-0.16 + i * 0.08, 0.2, i % 2 === 0 ? 0.13 : -0.13);
         group.add(spike);
       }
     }
   }
   if (species.feature === "dewlap" || kind === "anole") {
-    const dewlap = new THREE.Mesh(new THREE.CircleGeometry(0.1, 10), bellyMat);
-    dewlap.position.set(0.78, -0.05, 0);
+    const dewlap = new THREE.Mesh(new THREE.CircleGeometry(0.09, 10), bellyMat);
+    dewlap.position.set(0.58, 0.08, 0);
     dewlap.rotation.y = Math.PI / 2;
     group.add(dewlap);
   }
@@ -475,14 +513,15 @@ export function createLizardField(scene, world, game) {
     const high = flying || (!forceFloor && Math.random() < highShare);
     const spot = flying ? pickTreeSpot(world) : pickSpawn(world, high);
     const mesh = createLizardMesh(species, difficulty.lizardGlow);
-    mesh.position.set(spot.x, flying ? spot.y : spot.y + 0.08, spot.z);
+    const restY = flying ? spot.y : high ? Math.max(0.22, spot.y - 0.12) : 0;
+    mesh.position.set(spot.x, restY, spot.z);
     scene.add(mesh);
     const lizard = {
       species,
       mesh,
       high,
       flying,
-      home: { x: spot.x, y: flying ? spot.y : spot.y + 0.08, z: spot.z },
+      home: { x: spot.x, y: restY, z: spot.z },
       target: null,
       state: flying ? "perch" : !forceFloor && Math.random() < difficulty.hideChance ? "hide" : "wander",
       timer: flying ? 1.2 + Math.random() * 2.4 : 1 + Math.random() * 2,

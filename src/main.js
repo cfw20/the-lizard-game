@@ -1018,24 +1018,25 @@ window.__lizardGame = {
   },
   poseOrdinary(view = "side") {
     if (!field) return null;
-    const lizard = field.lizards.find((entry) => !entry.flying && !entry.high && entry.species.size !== "small")
+    const lizard = field.lizards.find((entry) => !entry.flying && !entry.high && entry.species.size !== "small" && !/chameleon/i.test(entry.species.name))
+      || field.lizards.find((entry) => !entry.flying && !/chameleon/i.test(entry.species.name))
       || field.lizards.find((entry) => !entry.flying);
     if (!lizard) return null;
     field.lizards.forEach((entry) => {
       entry.frozen = false;
     });
-    lizard.mesh.position.set(0.15, 0.22, 10.6);
-    lizard.home = { x: 0.15, y: 0.22, z: 10.6 };
-    lizard.mesh.rotation.set(0, view === "side" ? 0.15 : 0.05, 0);
-    lizard.mesh.scale.setScalar(lizard.mesh.userData.baseScale * 1.55);
+    lizard.mesh.position.set(0.15, 0, 10.6);
+    lizard.home = { x: 0.15, y: 0, z: 10.6 };
+    lizard.mesh.rotation.set(0, 0, 0);
+    lizard.mesh.scale.setScalar(lizard.mesh.userData.baseScale * 1.45);
     lizard.state = "bask";
     lizard.hidden = false;
     lizard.frozen = true;
     player.state.holdHeight = false;
     player.state.vy = 0;
-    if (view === "above") camera.position.set(0.2, 2.55, 10.7);
-    else if (view === "first") camera.position.set(1.85, 1.45, 12.15);
-    else camera.position.set(0.05, 0.55, 12.7);
+    if (view === "above") camera.position.set(0.15, 3.15, 10.6);
+    else if (view === "first") camera.position.set(1.85, 1.4, 12.2);
+    else camera.position.set(0.15, 0.62, 13.7);
     const pos = lizard.mesh.position;
     const dx = pos.x - camera.position.x;
     const dy = pos.y + 0.04 - camera.position.y;
