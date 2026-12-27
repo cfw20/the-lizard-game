@@ -2,7 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
     <title>The Lizard Game</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23121a16'/><ellipse cx='16' cy='18' rx='10' ry='5' fill='%237fbf7a'/></svg>" />
     <link rel="stylesheet" href="/src/style.css" />
@@ -31,7 +31,7 @@
             <button id="continue-btn" class="btn" type="button" hidden>Continue</button>
             <button id="howto-start-btn" class="btn" type="button">How to play</button>
           </div>
-          <p class="start-note">Keyboard and mouse. No login. Progress saves in this browser.</p>
+          <p class="start-note">Keyboard and mouse on a computer. Touch controls on a phone or iPad. No login. Progress saves in this browser.</p>
         </div>
       </section>
 
@@ -58,13 +58,29 @@
             <button id="open-collection" type="button">C · Collection</button>
             <button id="open-care" type="button">K · Care</button>
             <button id="open-shop" type="button">B · Shop</button>
+            <button id="open-bag" type="button">G · Bag</button>
             <button id="open-create" type="button">M · Make a lizard</button>
             <button id="open-howto" type="button">H · How to play</button>
           </div>
-          <p id="hud-hint">Click the forest to look around. WASD to walk. Aim and click to catch. Most lizards stay on the floor; some sit in trees.</p>
+          <p id="hud-hint">Click the forest to look around. WASD to walk. Aim and click to catch. On a phone or iPad, use the on-screen stick, look pad, and buttons.</p>
           <p id="hud-target"></p>
         </div>
         <div id="toast" class="toast" hidden></div>
+        <div id="touch-controls" hidden>
+          <div id="move-stick" class="stick" aria-label="Walk">
+            <div id="move-knob" class="knob"></div>
+          </div>
+          <div id="look-pad" class="look-pad" aria-label="Look around">Look</div>
+          <div class="touch-actions">
+            <button id="touch-catch" type="button">Catch</button>
+            <button id="touch-net" type="button">Net</button>
+            <button id="touch-shooter" type="button">Shooter</button>
+            <button id="touch-collection" type="button">Collection</button>
+            <button id="touch-care" type="button">Care</button>
+            <button id="touch-shop" type="button">Shop</button>
+            <button id="touch-bag" type="button">Bag</button>
+          </div>
+        </div>
       </div>
 
       <section id="howto-panel" class="overlay panel" hidden>
@@ -74,13 +90,14 @@
             <button class="close-btn" data-close="howto-panel" type="button">Close</button>
           </header>
           <ol class="howto-list">
-            <li><strong>Look and walk.</strong> Click the forest, then move the mouse to look. WASD or arrow keys walk. Shift sprints. Esc frees the mouse.</li>
+            <li><strong>Look and walk.</strong> On a computer, click the forest, then move the mouse to look. WASD or arrow keys walk. Shift sprints. Esc frees the mouse. On a phone or iPad, use the left stick to walk and drag the look pad to look around.</li>
             <li><strong>Search the dark forest.</strong> Most lizards stay on the forest floor. Some climb trees, logs, and high rocks. Use the flashlight (L) to pick them out of the dark.</li>
-            <li><strong>Catch gently.</strong> Press 1 for the net (close range) or 2 for the capture shooter (a soft net ball). Click or press E. Lizards flee or hide, but they can still be caught. They are never hurt.</li>
+            <li><strong>Catch gently.</strong> Press 1 for the net (close range) or 2 for the capture shooter (a soft net ball). Click or press E. On touch screens, tap Net or Shooter, then Catch. Lizards flee or hide, but they can still be caught. They are never hurt.</li>
             <li><strong>Choose a difficulty.</strong> Easy lizards are easier to spot. Normal is pretty hard but fair. Hard is darker and the lizards are quicker.</li>
             <li><strong>Use the shop.</strong> Spend coins on hints, better nets, better capture shooters, bait, a brighter flashlight, and nest boxes for the zoo.</li>
             <li><strong>Collect species.</strong> Every catch goes in the species book. Search and filter when the list grows past 100.</li>
             <li><strong>Care for them.</strong> Open Care, then feed, water, and play. Happy lizards help the lizard house grow.</li>
+            <li><strong>Use the bag.</strong> Every caught lizard has a strength. Open Bag, put lizards in, and take them out. The strongest lizards are marked and sorted first.</li>
             <li><strong>Build the zoo.</strong> Each new species makes the lizard zoo and lizard house bigger. Walk to the clearing to see them.</li>
             <li><strong>Make a species.</strong> Invent a lizard with your own name, colors, and features. It joins the collection and the zoo.</li>
             <li><strong>Finish a set.</strong> Catch every wild species in the current set and 100 more species arrive in the forest.</li>
@@ -129,6 +146,20 @@
           </header>
           <p id="shop-summary" class="panel-summary"></p>
           <div id="shop-list" class="shop-list"></div>
+        </div>
+      </section>
+
+      <section id="bag-panel" class="overlay panel" hidden>
+        <div class="panel-card wide">
+          <header>
+            <h2>Lizard bag</h2>
+            <button class="close-btn" data-close="bag-panel" type="button">Close</button>
+          </header>
+          <p id="bag-summary" class="panel-summary"></p>
+          <h3 class="bag-heading">In the bag</h3>
+          <div id="bag-list" class="bag-list"></div>
+          <h3 class="bag-heading">Caught lizards</h3>
+          <div id="bag-candidates" class="bag-list"></div>
         </div>
       </section>
 

@@ -82,7 +82,53 @@ export function createNewGame(difficulty = "normal") {
     },
     lastWaveAdded: 0,
     lastCatchId: null,
+    bag: [],
   };
+}
+
+function hashString(text) {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return h >>> 0;
+}
+
+export function lizardStrength(game, species) {
+  const sizeBase = species.size === "large" ? 72 : species.size === "small" ? 24 : 46;
+  const featureBonus = { none: 0, dewlap: 3, crest: 5, sail: 7, frill: 8, horns: 10 }[species.feature] || 0;
+  const care = game.care?.[species.id];
+  const careBonus = care ? Math.round((care.hunger + care.thirst + care.happiness) / 18) : 0;
+  const trait = hashString(species.id || species.name) % 13;
+  return sizeBase + featureBonus + careBonus + trait;
+}
+
+export function rankedCaught(game) {
+  return caughtLizards(game)
+    .map((species) => ({ species, strength: lizardStrength(game, species) }))
+    .sort((a, b) => b.strength - a.strength || a.species.name.localeCompare(b.species.name));
+}
+
+export function bagLizards(game) {
+  const ids = new Set(game.bag || []);
+  return rankedCaught(game).filter((entry) => ids.has(entry.species.id));
+}
+
+export function putInBag(game, speciesId) {
+  if (!game.caught[speciesId]) return { ok: false, reason: "missing" };
+  if (!Array.isArray(game.bag)) game.bag = [];
+  if (game.bag.includes(speciesId)) return { ok: false, reason: "already" };
+  game.bag.push(speciesId);
+  return { ok: true };
+}
+
+export function takeFromBag(game, speciesId) {
+  if (!Array.isArray(game.bag)) game.bag = [];
+  const index = game.bag.indexOf(speciesId);
+  if (index < 0) return { ok: false, reason: "missing" };
+  game.bag.splice(index, 1);
+  return { ok: true };
 }
 
 export function wildCaughtCount(game) {
@@ -212,6 +258,7 @@ export function loadGame() {
     if (!raw) return null;
     const data = JSON.parse(raw);
     if (!data || !Array.isArray(data.catalog) || data.catalog.length < 100) return null;
+    if (!Array.isArray(data.bag)) data.bag = [];
     return data;
   } catch {
     return null;

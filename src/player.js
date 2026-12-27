@@ -8,6 +8,9 @@ export function createPlayer(camera, canvas, world) {
     velocity: new THREE.Vector3(),
     locked: false,
     dragging: false,
+    touchMoveX: 0,
+    touchMoveZ: 0,
+    holdHeight: true,
   };
 
   camera.position.set(0, 1.65, 12);
@@ -21,10 +24,8 @@ export function createPlayer(camera, canvas, world) {
 
   function onKey(e, down) {
     const key = e.key.toLowerCase();
-    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key) || key.length === 1) {
-      if (["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(e.key.toLowerCase()) || ["w", "a", "s", "d"].includes(key)) {
-        e.preventDefault();
-      }
+    if (["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key) || ["w", "a", "s", "d"].includes(key)) {
+      e.preventDefault();
     }
     if (down) keys.add(key);
     else keys.delete(key);
@@ -33,8 +34,10 @@ export function createPlayer(camera, canvas, world) {
   window.addEventListener("keydown", (e) => onKey(e, true));
   window.addEventListener("keyup", (e) => onKey(e, false));
 
+  const coarse = window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
+
   canvas.addEventListener("click", () => {
-    if (document.pointerLockElement !== canvas) canvas.requestPointerLock?.();
+    if (!coarse && document.pointerLockElement !== canvas) canvas.requestPointerLock?.();
   });
   document.addEventListener("pointerlockchange", () => {
     state.locked = document.pointerLockElement === canvas;
@@ -53,6 +56,18 @@ export function createPlayer(camera, canvas, world) {
     applyLook();
   });
 
+  function setTouchMove(strafe, forward) {
+    state.touchMoveX = strafe;
+    state.touchMoveZ = forward;
+  }
+
+  function addLook(dx, dy) {
+    state.yaw -= dx * 0.005;
+    state.pitch -= dy * 0.005;
+    state.pitch = Math.max(-1.2, Math.min(1.2, state.pitch));
+    applyLook();
+  }
+
   function update(dt) {
     const forward = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
     const right = new THREE.Vector3(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
@@ -61,6 +76,8 @@ export function createPlayer(camera, canvas, world) {
     if (keys.has("s")) wish.sub(forward);
     if (keys.has("d")) wish.add(right);
     if (keys.has("a")) wish.sub(right);
+    if (state.touchMoveZ) wish.addScaledVector(forward, state.touchMoveZ);
+    if (state.touchMoveX) wish.addScaledVector(right, state.touchMoveX);
     if (keys.has("arrowup")) state.pitch = Math.min(1.2, state.pitch + 1.4 * dt);
     if (keys.has("arrowdown")) state.pitch = Math.max(-1.2, state.pitch - 1.4 * dt);
     if (keys.has("arrowleft")) state.yaw += 1.6 * dt;
@@ -73,8 +90,8 @@ export function createPlayer(camera, canvas, world) {
     const nextZ = camera.position.z + wish.z * dt;
     if (!world.blocked(nextX, camera.position.z)) camera.position.x = nextX;
     if (!world.blocked(camera.position.x, nextZ)) camera.position.z = nextZ;
-    camera.position.y = 1.65;
+    if (state.holdHeight) camera.position.y = 1.65;
   }
 
-  return { state, keys, update, camera };
+  return { state, keys, update, camera, setTouchMove, addLook };
 }

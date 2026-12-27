@@ -1,6 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createNewGame, buyItem, catchSpecies, houseMeters, zooMeters } from "../src/state.js";
+import {
+  createNewGame,
+  buyItem,
+  catchSpecies,
+  houseMeters,
+  zooMeters,
+  lizardStrength,
+  putInBag,
+  takeFromBag,
+  bagLizards,
+  rankedCaught,
+} from "../src/state.js";
 import { currentSet } from "../src/species.js";
 
 test("shop sells hints, better nets, better shooters, and nest boxes", () => {
@@ -31,4 +42,22 @@ test("zoo and house grow after a catch and care upgrades", () => {
 test("difficulty is stored on a new game", () => {
   assert.equal(createNewGame("hard").difficulty, "hard");
   assert.equal(createNewGame("nope").difficulty, "normal");
+});
+
+test("caught lizards have strength and can go in and out of the bag", () => {
+  const game = createNewGame("easy");
+  const set = currentSet(game.catalog, 1);
+  catchSpecies(game, set[0].id);
+  catchSpecies(game, set[1].id);
+  const first = game.catalog.find((s) => s.id === set[0].id);
+  const second = game.catalog.find((s) => s.id === set[1].id);
+  assert.ok(lizardStrength(game, first) > 0);
+  assert.equal(putInBag(game, first.id).ok, true);
+  assert.equal(putInBag(game, second.id).ok, true);
+  assert.equal(bagLizards(game).length, 2);
+  assert.equal(takeFromBag(game, first.id).ok, true);
+  assert.equal(game.bag.includes(first.id), false);
+  assert.equal(bagLizards(game).length, 1);
+  const ranked = rankedCaught(game);
+  assert.ok(ranked[0].strength >= ranked[1].strength);
 });

@@ -5,6 +5,7 @@ import { createLizardField } from "./lizards.js";
 import {
   addPlayerSpecies,
   averageCare,
+  bagLizards,
   buyItem,
   careFor,
   catchSpecies,
@@ -12,9 +13,13 @@ import {
   createNewGame,
   difficultyOf,
   houseMeters,
+  lizardStrength,
   loadGame,
   missingWild,
+  putInBag,
+  rankedCaught,
   saveGame,
+  takeFromBag,
   tickCare,
   useBait,
   useHint,
@@ -142,7 +147,7 @@ function renderCollection() {
       <div class="swatch" style="background: linear-gradient(90deg, ${species.body}, ${species.belly})"></div>
       <h3>${caught ? escapeHtml(species.name) : "Unknown lizard"}</h3>
       <p>${caught ? escapeHtml(species.latin) : "Still missing"} · ${species.origin === "player" ? "made by you" : species.origin === "madeup" ? "made-up" : "real"}</p>
-      <p>${caught ? `${escapeHtml(species.size)} · ${escapeHtml(species.feature)}` : "Search the forest"}</p>
+      <p>${caught ? `${escapeHtml(species.size)} · ${escapeHtml(species.feature)} · strength ${lizardStrength(game, species)}` : "Search the forest"}</p>
     `;
     grid.appendChild(card);
   });
@@ -171,6 +176,65 @@ function renderCare() {
       </div>
     `;
     list.appendChild(row);
+  });
+}
+
+function strengthBar(strength, maxStrength) {
+  const width = Math.max(8, Math.round((strength / Math.max(maxStrength, 1)) * 100));
+  return `<div class="strength-line"><span>Strength ${strength}</span><div class="strength-bar"><span style="width:${width}%"></span></div></div>`;
+}
+
+function renderBag() {
+  if (!Array.isArray(game.bag)) game.bag = [];
+  const ranked = rankedCaught(game);
+  const inBag = bagLizards(game);
+  const maxStrength = ranked[0]?.strength || 1;
+  const strongestIds = new Set(ranked.slice(0, 3).map((entry) => entry.species.id));
+  document.getElementById("bag-summary").textContent = ranked.length
+    ? `${inBag.length} lizard${inBag.length === 1 ? "" : "s"} in the bag. Strongest caught: ${ranked[0].species.name} (${ranked[0].strength}).`
+    : "Catch a lizard first, then put your strongest ones in the bag.";
+
+  const bagList = document.getElementById("bag-list");
+  bagList.innerHTML = "";
+  if (!inBag.length) {
+    bagList.innerHTML = `<p class="panel-summary">The bag is empty.</p>`;
+  }
+  inBag.forEach((entry, index) => {
+    const row = document.createElement("div");
+    row.className = `bag-row${strongestIds.has(entry.species.id) ? " strongest" : ""}`;
+    row.innerHTML = `
+      <div>
+        <strong>${escapeHtml(entry.species.name)}</strong>
+        ${index === 0 ? '<span class="rank-badge">Strongest in bag</span>' : ""}
+        <p>${escapeHtml(entry.species.size)} · ${escapeHtml(entry.species.feature)}</p>
+        ${strengthBar(entry.strength, maxStrength)}
+      </div>
+      <button type="button" data-bag-out="${escapeHtml(entry.species.id)}">Take out</button>
+    `;
+    bagList.appendChild(row);
+  });
+
+  const candidates = document.getElementById("bag-candidates");
+  candidates.innerHTML = "";
+  if (!ranked.length) {
+    candidates.innerHTML = `<p class="panel-summary">No caught lizards yet.</p>`;
+  }
+  ranked.forEach((entry, index) => {
+    const packed = game.bag.includes(entry.species.id);
+    const row = document.createElement("div");
+    row.className = `bag-row${index < 3 ? " strongest" : ""}`;
+    row.innerHTML = `
+      <div>
+        <strong>${escapeHtml(entry.species.name)}</strong>
+        ${index === 0 ? '<span class="rank-badge">Strongest</span>' : index < 3 ? '<span class="rank-badge">Very strong</span>' : ""}
+        <p>${packed ? "In the bag" : "Not in the bag"} · ${escapeHtml(entry.species.size)}</p>
+        ${strengthBar(entry.strength, maxStrength)}
+      </div>
+      <button type="button" data-bag-in="${escapeHtml(entry.species.id)}" ${packed ? "disabled" : ""}>
+        ${packed ? "In bag" : "Put in bag"}
+      </button>
+    `;
+    candidates.appendChild(row);
   });
 }
 
@@ -331,13 +395,26 @@ function startWorld() {
   projectiles = [];
 }
 
+function wantsTouchControls() {
+  return window.matchMedia("(pointer: coarse)").matches
+    || navigator.maxTouchPoints > 0
+    || window.innerWidth <= 1100;
+}
+
+function syncTouchControls() {
+  const touch = document.getElementById("touch-controls");
+  touch.hidden = !(playing && wantsTouchControls());
+}
+
 function beginPlay(fromSave) {
   if (!fromSave) game = createNewGame(selectedDifficulty());
+  if (!Array.isArray(game.bag)) game.bag = [];
   playing = true;
   startScreen.hidden = true;
   hud.hidden = false;
   startWorld();
   updateHud();
+  syncTouchControls();
   saveGame(game);
   showToast("The forest is dark. Use the flashlight and look for lizards on the floor and in the trees.");
 }
@@ -386,6 +463,7 @@ window.addEventListener("resize", () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  syncTouchControls();
 });
 
 document.getElementById("play-btn").addEventListener("click", () => beginPlay(false));
@@ -408,6 +486,10 @@ document.getElementById("open-care").addEventListener("click", () => {
 document.getElementById("open-shop").addEventListener("click", () => {
   renderShop();
   openPanel("shop-panel");
+});
+document.getElementById("open-bag").addEventListener("click", () => {
+  renderBag();
+  openPanel("bag-panel");
 });
 document.getElementById("open-create").addEventListener("click", () => openPanel("create-panel"));
 document.getElementById("tool-net").addEventListener("click", () => {
@@ -442,6 +524,106 @@ document.getElementById("care-list").addEventListener("click", (e) => {
   updateHud();
   saveGame(game);
 });
+
+document.getElementById("bag-panel").addEventListener("click", (e) => {
+  const put = e.target.closest("button[data-bag-in]");
+  const take = e.target.closest("button[data-bag-out]");
+  if (put) putInBag(game, put.dataset.bagIn);
+  if (take) takeFromBag(game, take.dataset.bagOut);
+  if (put || take) {
+    renderBag();
+    saveGame(game);
+  }
+});
+
+function bindTouchControls() {
+  const stick = document.getElementById("move-stick");
+  const knob = document.getElementById("move-knob");
+  const lookPad = document.getElementById("look-pad");
+  let stickId = null;
+  let lookId = null;
+  let lookLast = null;
+
+  function stickVector(event) {
+    const rect = stick.getBoundingClientRect();
+    const cx = rect.left + rect.width / 2;
+    const cy = rect.top + rect.height / 2;
+    let dx = event.clientX - cx;
+    let dy = event.clientY - cy;
+    const max = rect.width * 0.36;
+    const len = Math.hypot(dx, dy) || 1;
+    if (len > max) {
+      dx = (dx / len) * max;
+      dy = (dy / len) * max;
+    }
+    knob.style.transform = `translate(${dx}px, ${dy}px)`;
+    if (player) player.setTouchMove(dx / max, -dy / max);
+  }
+
+  function resetStick() {
+    stickId = null;
+    knob.style.transform = "translate(0, 0)";
+    if (player) player.setTouchMove(0, 0);
+  }
+
+  stick.addEventListener("pointerdown", (event) => {
+    stickId = event.pointerId;
+    stick.setPointerCapture(event.pointerId);
+    stickVector(event);
+  });
+  stick.addEventListener("pointermove", (event) => {
+    if (event.pointerId === stickId) stickVector(event);
+  });
+  stick.addEventListener("pointerup", resetStick);
+  stick.addEventListener("pointercancel", resetStick);
+
+  lookPad.addEventListener("pointerdown", (event) => {
+    lookId = event.pointerId;
+    lookLast = { x: event.clientX, y: event.clientY };
+    lookPad.setPointerCapture(event.pointerId);
+  });
+  lookPad.addEventListener("pointermove", (event) => {
+    if (event.pointerId !== lookId || !lookLast || !player) return;
+    player.addLook(event.clientX - lookLast.x, event.clientY - lookLast.y);
+    lookLast = { x: event.clientX, y: event.clientY };
+  });
+  const endLook = (event) => {
+    if (event.pointerId === lookId) {
+      lookId = null;
+      lookLast = null;
+    }
+  };
+  lookPad.addEventListener("pointerup", endLook);
+  lookPad.addEventListener("pointercancel", endLook);
+
+  document.getElementById("touch-catch").addEventListener("click", () => useCatch());
+  document.getElementById("touch-net").addEventListener("click", () => {
+    tool = "net";
+    updateHud();
+  });
+  document.getElementById("touch-shooter").addEventListener("click", () => {
+    tool = "shooter";
+    updateHud();
+  });
+  document.getElementById("touch-collection").addEventListener("click", () => {
+    renderCollection();
+    openPanel("collection-panel");
+  });
+  document.getElementById("touch-care").addEventListener("click", () => {
+    renderCare();
+    openPanel("care-panel");
+  });
+  document.getElementById("touch-shop").addEventListener("click", () => {
+    renderShop();
+    openPanel("shop-panel");
+  });
+  document.getElementById("touch-bag").addEventListener("click", () => {
+    renderBag();
+    openPanel("bag-panel");
+  });
+}
+
+bindTouchControls();
 
 document.getElementById("shop-list").addEventListener("click", (e) => {
   const btn = e.target.closest("button[data-buy]");
@@ -523,6 +705,10 @@ window.addEventListener("keydown", (e) => {
   if (key === "b") {
     renderShop();
     openPanel("shop-panel");
+  }
+  if (key === "g") {
+    renderBag();
+    openPanel("bag-panel");
   }
   if (key === "m") openPanel("create-panel");
   if (key === "h") openPanel("howto-panel");
@@ -624,7 +810,59 @@ window.__lizardGame = {
     if (id === "collection-panel") renderCollection();
     if (id === "care-panel") renderCare();
     if (id === "shop-panel") renderShop();
+    if (id === "bag-panel") renderBag();
     openPanel(id);
+  },
+  closeUp() {
+    if (!field) return null;
+    const floorLizard = field.lizards.find((lizard) => !lizard.high) || field.nearest(camera.position)?.lizard;
+    if (!floorLizard) return null;
+    field.lizards.forEach((lizard) => {
+      lizard.frozen = false;
+    });
+    floorLizard.mesh.position.set(0.35, 0.2, 6.2);
+    floorLizard.home = { x: 0.35, y: 0.2, z: 6.2 };
+    const pos = floorLizard.mesh.position;
+    floorLizard.mesh.rotation.y = 0;
+    floorLizard.state = "bask";
+    floorLizard.hidden = false;
+    floorLizard.frozen = true;
+    floorLizard.mesh.scale.setScalar(floorLizard.mesh.userData.baseScale * 1.35);
+    player.state.holdHeight = false;
+    const reach = 1.95 * Math.max(floorLizard.mesh.userData.baseScale, 0.9);
+    camera.position.set(pos.x + 0.92, pos.y + 0.46, pos.z + reach);
+    const dx = pos.x - 0.25 - camera.position.x;
+    const dy = pos.y + 0.02 - camera.position.y;
+    const dz = pos.z - camera.position.z;
+    player.state.yaw = Math.atan2(-dx, -dz);
+    player.state.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+    camera.rotation.y = player.state.yaw;
+    camera.rotation.x = player.state.pitch;
+    if (flashlight) flashlight.intensity = Math.min(flashlight.intensity, 8);
+    return floorLizard.species.name;
+  },
+  putInBag(id) {
+    const result = putInBag(game, id);
+    saveGame(game);
+    return result;
+  },
+  pose() {
+    return {
+      x: camera.position.x,
+      z: camera.position.z,
+      yaw: player?.state.yaw ?? 0,
+      pitch: player?.state.pitch ?? 0,
+    };
+  },
+  bagState() {
+    return {
+      bag: [...(game.bag || [])],
+      ranked: rankedCaught(game).map((entry) => ({
+        id: entry.species.id,
+        name: entry.species.name,
+        strength: entry.strength,
+      })),
+    };
   },
   createSpecies(spec) {
     return addPlayerSpecies(game, spec);
