@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { levelById } from "./levels.js";
+import { hitsJumpObstacle, jumpObstacleExit } from "./collision.js";
 
 function mulberry32(seed) {
   let t = seed >>> 0;
@@ -9,6 +10,38 @@ function mulberry32(seed) {
     r ^= r + Math.imul(r ^ (r >>> 7), 61 | r);
     return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
   };
+}
+
+function grassTuftGeometry() {
+  const positions = [];
+  const normals = [];
+  const uvs = [];
+  const blades = 5;
+  for (let i = 0; i < blades; i += 1) {
+    const angle = (i / blades) * Math.PI;
+    const lean = (i - 2) * 0.05;
+    const width = 0.035;
+    const height = 0.34 + (i % 3) * 0.05;
+    const cx = Math.cos(angle);
+    const cz = Math.sin(angle);
+    const corners = [
+      [-width, 0, 0],
+      [width, 0, 0],
+      [width * 0.35 + lean, height, 0],
+      [-width * 0.35 + lean, height, 0],
+    ].map(([x, y]) => [x * cx, y, x * cz]);
+    const order = [0, 1, 2, 0, 2, 3];
+    for (const idx of order) {
+      positions.push(...corners[idx]);
+      normals.push(cz, 0.15, -cx);
+      uvs.push(idx === 0 || idx === 3 ? 0 : 1, idx < 2 ? 0 : 1);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  return geo;
 }
 
 function canvasTexture(draw, size = 256) {
@@ -56,24 +89,27 @@ export function createWorld(scene, difficulty, levelId = 1) {
   }
 
   const groundTex = canvasTexture((ctx, size) => {
-    ctx.fillStyle = level.ground;
+    ctx.fillStyle = "#243820";
     ctx.fillRect(0, 0, size, size);
-    for (let i = 0; i < 1400; i += 1) {
-      ctx.fillStyle = `rgba(${20 + rand() * 40}, ${40 + rand() * 50}, ${18 + rand() * 28}, 0.28)`;
-      ctx.fillRect(rand() * size, rand() * size, 2 + rand() * 4, 2 + rand() * 3);
+    for (let i = 0; i < 1800; i += 1) {
+      ctx.fillStyle = `rgba(${28 + rand() * 36}, ${70 + rand() * 70}, ${24 + rand() * 28}, 0.45)`;
+      ctx.fillRect(rand() * size, rand() * size, 2 + rand() * 5, 2 + rand() * 4);
     }
-    for (let i = 0; i < 80; i += 1) {
-      ctx.strokeStyle = `rgba(180, 200, 140, ${0.05 + rand() * 0.08})`;
+    for (let i = 0; i < 900; i += 1) {
+      const x = rand() * size;
+      const y = rand() * size;
+      ctx.strokeStyle = `rgba(${70 + rand() * 50}, ${120 + rand() * 70}, ${40 + rand() * 30}, ${0.35 + rand() * 0.4})`;
+      ctx.lineWidth = 1;
       ctx.beginPath();
-      ctx.moveTo(rand() * size, rand() * size);
-      ctx.lineTo(rand() * size, rand() * size);
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + (rand() - 0.5) * 3, y - 4 - rand() * 7);
       ctx.stroke();
     }
   });
-  groundTex.repeat.set(28, 28);
+  groundTex.repeat.set(36, 36);
   const ground = new THREE.Mesh(
     new THREE.PlaneGeometry(160, 160),
-    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1, color: "#d5e0c4" }),
+    new THREE.MeshStandardMaterial({ map: groundTex, roughness: 1, color: "#cfe0b4" }),
   );
   ground.rotation.x = -Math.PI / 2;
   scene.add(ground);
@@ -181,7 +217,7 @@ export function createWorld(scene, difficulty, levelId = 1) {
     if (h > 0.9) highSpawns.push({ x, y: h * 0.95, z, tree: false });
   }
 
-  const logMat = new THREE.MeshStandardMaterial({ color: "#3a2a1c", roughness: 0.95 });
+  const logMat = new THREE.MeshStandardMaterial({ color: "#6b4a2c", roughness: 0.92 });
   const mossMat = new THREE.MeshStandardMaterial({ color: "#2f5a32", roughness: 1 });
 
   function addJumpLog(x, z, yaw, length = 3.6) {
@@ -196,12 +232,13 @@ export function createWorld(scene, difficulty, levelId = 1) {
     log.rotation.y = yaw;
     log.position.set(x, 0.34, z);
     scene.add(log);
-    const alongX = Math.abs(Math.cos(yaw)) > 0.5;
     jumpObstacles.push({
       x,
       z,
-      halfX: alongX ? length * 0.5 : 0.34,
-      halfZ: alongX ? 0.34 : length * 0.5,
+      yaw,
+      length,
+      halfLength: length * 0.5,
+      halfThick: 0.4,
       height: 0.72,
     });
     hideSpots.push({ x, z, y: 0 });
@@ -235,6 +272,39 @@ export function createWorld(scene, difficulty, levelId = 1) {
     cap.position.set(x, 0.24, z);
     scene.add(stem, cap);
   }
+
+  const grassCount = level.id === 3 ? 24000 : level.id === 5 ? 46000 : 40000;
+  const blade = grassTuftGeometry();
+  const grassMats = [
+    new THREE.MeshStandardMaterial({ color: level.id === 3 ? "#3f5a2c" : "#2f6428", roughness: 1, side: THREE.DoubleSide }),
+    new THREE.MeshStandardMaterial({ color: level.id === 4 ? "#2a5a48" : "#3f742c", roughness: 1, side: THREE.DoubleSide }),
+  ];
+  const grassMeshes = grassMats.map((mat) => new THREE.InstancedMesh(blade, mat, Math.ceil(grassCount / 2)));
+  const grassDummy = new THREE.Object3D();
+  const grassPlaced = [0, 0];
+  let grassGuard = 0;
+  while (grassPlaced[0] + grassPlaced[1] < grassCount && grassGuard < grassCount * 4) {
+    grassGuard += 1;
+    const x = (rand() - 0.5) * 108;
+    const z = (rand() - 0.5) * 108;
+    if (Math.abs(x) < 1.7 && z < 16 && z > -36) continue;
+    if (level.zoo && Math.hypot(x + 16, z - 10) < 6.2) continue;
+    if (Math.hypot(x - level.waterAt.x, z - level.waterAt.z) < level.waterAt.r + 0.4) continue;
+    const slot = grassPlaced[0] <= grassPlaced[1] ? 0 : 1;
+    grassDummy.position.set(x, 0, z);
+    grassDummy.rotation.set((rand() - 0.5) * 0.18, rand() * Math.PI, (rand() - 0.5) * 0.28);
+    const tall = 0.85 + rand() * (level.id === 5 ? 0.9 : 0.75);
+    grassDummy.scale.set(1.05 + rand() * 0.6, tall, 1.05 + rand() * 0.6);
+    grassDummy.updateMatrix();
+    grassMeshes[slot].setMatrixAt(grassPlaced[slot], grassDummy.matrix);
+    grassPlaced[slot] += 1;
+  }
+  grassMeshes.forEach((mesh, slot) => {
+    mesh.count = grassPlaced[slot];
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.frustumCulled = false;
+    scene.add(mesh);
+  });
 
   for (let i = 0; i < 40; i += 1) {
     floorSpawns.push({
@@ -450,12 +520,28 @@ export function createWorld(scene, difficulty, levelId = 1) {
     }
     for (const obstacle of jumpObstacles) {
       if (feetY >= obstacle.height) continue;
-      const pad = Math.min(radius, 0.28);
-      if (Math.abs(x - obstacle.x) < obstacle.halfX + pad && Math.abs(z - obstacle.z) < obstacle.halfZ + pad) {
-        return true;
-      }
+      if (hitsJumpObstacle(x, z, radius, obstacle)) return true;
     }
     return false;
+  }
+
+  function eject(x, z, radius = 0.45) {
+    let px = x;
+    let pz = z;
+    let moved = false;
+    for (let pass = 0; pass < 4; pass += 1) {
+      let hit = false;
+      for (const obstacle of jumpObstacles) {
+        const exit = jumpObstacleExit(px, pz, radius, obstacle);
+        if (!exit) continue;
+        px = exit.x;
+        pz = exit.z;
+        hit = true;
+        moved = true;
+      }
+      if (!hit) break;
+    }
+    return moved ? { x: px, z: pz } : null;
   }
 
   function nearGate(x, z) {
@@ -481,6 +567,7 @@ export function createWorld(scene, difficulty, levelId = 1) {
     rebuildZoo,
     setTrailVisible,
     blocked,
+    eject,
     nearGate,
     update,
     water,
@@ -488,5 +575,6 @@ export function createWorld(scene, difficulty, levelId = 1) {
     levelId: level.id,
     level,
     pathObstacle: { x: 0, z: 8.3 },
+    grassBlades: grassPlaced[0] + grassPlaced[1],
   };
 }

@@ -10,9 +10,23 @@ import {
   REAL_SPECIES_ROWS,
 } from "../src/species.js";
 import { createNewGame, catchSpecies, addPlayerSpecies, wildCaughtCount } from "../src/state.js";
+import { canFly } from "../src/lizards.js";
 
 test("real species pool is large enough for later waves", () => {
   assert.ok(REAL_SPECIES_ROWS.length >= 150, `only ${REAL_SPECIES_ROWS.length} real species`);
+});
+
+test("only flying dragons and flying geckos are marked as flyers", () => {
+  assert.equal(canFly({ name: "Common Flying Dragon", latin: "Draco volans" }), true);
+  assert.equal(canFly({ name: "Kuhl's Flying Gecko", latin: "Gekko kuhli" }), true);
+  assert.equal(canFly({ name: "Green Iguana", latin: "Iguana iguana" }), false);
+  assert.equal(canFly({ name: "Leopard Gecko", latin: "Eublepharis macularius" }), false);
+  const start = createStartingCatalog();
+  const flyers = start.catalog.filter((species) => canFly(species));
+  assert.ok(flyers.length >= 2, "some starting species can fly");
+  assert.ok(flyers.length <= 4, "flying stays rare");
+  assert.ok(flyers.length < start.catalog.length / 10, "most starting species do not fly");
+  assert.equal(canFly({ name: "Bearded Dragon", latin: "Pogona vitticeps" }), false);
 });
 
 test("starting catalog has at least 100 species, mostly real, some made up", () => {

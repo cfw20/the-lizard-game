@@ -7,6 +7,106 @@ function sizeScale(size) {
   return 0.88;
 }
 
+export function canFly(species) {
+  const name = `${species?.name || ""}`;
+  const latin = `${species?.latin || ""}`;
+  return /flying dragon|flying gecko/i.test(name) || /\bdraco\b/i.test(latin) || /ptychozoon/i.test(latin);
+}
+
+function setGlidePose(mesh, spread) {
+  const wingL = mesh.userData.wingL;
+  const wingR = mesh.userData.wingR;
+  if (!wingL || !wingR) return;
+  mesh.rotation.order = "YXZ";
+  const sideL = wingL.userData.side || 1;
+  const sideR = wingR.userData.side || -1;
+  if (spread) {
+    wingL.scale.set(1, 1, sideL);
+    wingR.scale.set(1, 1, sideR);
+    wingL.rotation.z = 0.08;
+    wingR.rotation.z = -0.08;
+    mesh.rotation.x = 0.28;
+  } else {
+    wingL.scale.set(0.34, 0.22, sideL);
+    wingR.scale.set(0.34, 0.22, sideR);
+    wingL.rotation.z = 1.15;
+    wingR.rotation.z = -1.15;
+    mesh.rotation.x = 0;
+  }
+}
+
+function patagiumTexture(gecko, belly) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = gecko ? belly : "#e39a32";
+  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillStyle = gecko ? "rgba(70, 58, 36, 0.35)" : "rgba(120, 52, 12, 0.38)";
+  for (let i = 0; i < 18; i += 1) {
+    ctx.beginPath();
+    ctx.ellipse(12 + (i * 29) % 110, 10 + (i * 47) % 110, 5, 3, 0.4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+function addPatagia(group, species, glow) {
+  const gecko = /gecko/i.test(species.name);
+  const membrane = new THREE.MeshStandardMaterial({
+    map: patagiumTexture(gecko, species.belly),
+    color: "#ffffff",
+    roughness: 0.62,
+    emissive: gecko ? species.belly : "#a35c12",
+    emissiveIntensity: 0.08 + glow * 0.1,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.96,
+  });
+  const ribMat = new THREE.MeshStandardMaterial({
+    color: gecko ? species.body : "#c9842c",
+    roughness: 0.7,
+    emissive: species.body,
+    emissiveIntensity: glow * 0.1,
+  });
+
+  function makeWing(side) {
+    const wing = new THREE.Group();
+    const span = gecko ? 0.48 : 0.82;
+    const membraneMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(span, 18, gecko ? -0.35 : -0.85, gecko ? 1.5 : 2.15),
+      membrane,
+    );
+    membraneMesh.rotation.x = -Math.PI / 2;
+    membraneMesh.position.set(-0.02, 0, span * 0.42);
+    wing.add(membraneMesh);
+    const ribs = gecko ? 4 : 6;
+    for (let i = 0; i < ribs; i += 1) {
+      const t = ribs === 1 ? 0.5 : i / (ribs - 1);
+      const angle = (gecko ? -0.25 : -0.7) + t * (gecko ? 0.9 : 1.7);
+      const len = span * (0.78 + 0.18 * Math.sin(t * Math.PI));
+      const rib = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.01, len, 4), ribMat);
+      rib.rotation.x = Math.PI / 2;
+      rib.rotation.z = angle;
+      rib.position.set(Math.sin(angle) * len * 0.15, 0.012, Math.cos(angle) * len * 0.48);
+      wing.add(rib);
+    }
+    wing.scale.z = side;
+    wing.userData.side = side;
+    wing.position.set(0.0, 0.04, side * 0.06);
+    return wing;
+  }
+
+  const wingL = makeWing(1);
+  const wingR = makeWing(-1);
+  group.add(wingL, wingR);
+  group.userData.wingL = wingL;
+  group.userData.wingR = wingR;
+  setGlidePose(group, false);
+}
+
 function lizardKind(species) {
   const text = `${species.name} ${species.latin}`.toLowerCase();
   if (text.includes("chameleon")) return "chameleon";
@@ -308,11 +408,57 @@ export function createLizardMesh(species, glow) {
     group.add(dewlap);
   }
 
+  if (canFly(species)) addPatagia(group, species, glow);
+
   group.scale.setScalar(scale);
   group.userData.speciesId = species.id;
   group.userData.baseScale = scale;
   group.userData.kind = kind;
+  group.userData.flying = canFly(species);
   return group;
+}
+
+function treeSpots(world) {
+  return world.highSpawns.filter((spot) => spot.tree && spot.y >= 2.2);
+}
+
+function pickTreeSpot(world, from, fleeFrom) {
+  const trees = treeSpots(world);
+  if (!trees.length) return { x: 4, y: 2.6, z: -6 };
+  let pool = trees;
+  if (from) {
+    const far = trees.filter((spot) => Math.hypot(spot.x - from.x, spot.z - from.z) > 5);
+    if (far.length) pool = far;
+  }
+  if (fleeFrom) {
+    pool = [...pool].sort(
+      (a, b) => Math.hypot(b.x - fleeFrom.x, b.z - fleeFrom.z) - Math.hypot(a.x - fleeFrom.x, a.z - fleeFrom.z),
+    );
+    pool = pool.slice(0, Math.max(1, Math.min(5, pool.length)));
+  }
+  const spot = pool[Math.floor(Math.random() * pool.length)];
+  return { x: spot.x, y: Math.max(2.15, spot.y), z: spot.z };
+}
+
+function beginGlide(lizard, target) {
+  const from = {
+    x: lizard.mesh.position.x,
+    y: Math.max(2.35, lizard.mesh.position.y + 0.15),
+    z: lizard.mesh.position.z,
+  };
+  const to = {
+    x: target.x,
+    y: Math.max(1.85, target.y - 0.25),
+    z: target.z,
+  };
+  const dist = Math.hypot(to.x - from.x, to.z - from.z);
+  lizard.glideFrom = from;
+  lizard.glideTo = to;
+  lizard.glideT = 0;
+  lizard.glideDuration = Math.max(1.5, dist / 2.3);
+  lizard.state = "glide";
+  lizard.target = to;
+  setGlidePose(lizard.mesh, true);
 }
 
 function pickSpawn(world, high) {
@@ -325,21 +471,28 @@ export function createLizardField(scene, world, game) {
   const difficulty = difficultyOf(game);
 
   function spawnOne(species, forceFloor = false) {
+    const flying = canFly(species);
     const highShare = world.levelId === 4 ? Math.min(0.55, difficulty.highShare + 0.18) : difficulty.highShare;
-    const high = !forceFloor && Math.random() < highShare;
-    const spot = pickSpawn(world, high);
+    const high = flying || (!forceFloor && Math.random() < highShare);
+    const spot = flying ? pickTreeSpot(world) : pickSpawn(world, high);
     const mesh = createLizardMesh(species, difficulty.lizardGlow);
-    mesh.position.set(spot.x, spot.y + 0.08, spot.z);
+    mesh.position.set(spot.x, flying ? spot.y : spot.y + 0.08, spot.z);
     scene.add(mesh);
     const lizard = {
       species,
       mesh,
       high,
-      home: { x: spot.x, y: spot.y + 0.08, z: spot.z },
-      state: !forceFloor && Math.random() < difficulty.hideChance ? "hide" : "wander",
-      timer: 1 + Math.random() * 2,
+      flying,
+      home: { x: spot.x, y: flying ? spot.y : spot.y + 0.08, z: spot.z },
+      target: null,
+      state: flying ? "perch" : !forceFloor && Math.random() < difficulty.hideChance ? "hide" : "wander",
+      timer: flying ? 1.2 + Math.random() * 2.4 : 1 + Math.random() * 2,
       dir: Math.random() * Math.PI * 2,
       hidden: false,
+      glideT: 0,
+      glideDuration: 1,
+      glideFrom: null,
+      glideTo: null,
     };
     if (lizard.state === "hide") {
       mesh.position.x += 0.35;
@@ -361,14 +514,21 @@ export function createLizardField(scene, world, game) {
     }
     const liveIds = new Set(lizards.map((l) => l.species.id));
     const pool = missing.filter((s) => !liveIds.has(s.id));
+    const flyer = pool.find((species) => canFly(species));
+    if (flyer && !lizards.some((lizard) => lizard.flying)) {
+      pool.splice(pool.indexOf(flyer), 1);
+      spawnOne(flyer, false);
+    }
     while (lizards.length < wanted && pool.length) {
       const idx = Math.floor(Math.random() * pool.length);
       const species = pool.splice(idx, 1)[0];
-      spawnOne(species, lizards.length === 0);
+      if (canFly(species) && lizards.some((lizard) => lizard.flying)) continue;
+      spawnOne(species, lizards.length === 0 && !canFly(species));
     }
     while (lizards.length < wanted && missing.length) {
-      const species = missing[Math.floor(Math.random() * missing.length)];
-      spawnOne(species, false);
+      const open = missing.filter((species) => !canFly(species) || !lizards.some((lizard) => lizard.flying));
+      if (!open.length) break;
+      spawnOne(open[Math.floor(Math.random() * open.length)], false);
     }
   }
 
@@ -382,6 +542,42 @@ export function createLizardField(scene, world, game) {
 
       if (lizard.frozen) {
         lizard.mesh.position.y = lizard.home.y;
+        if (lizard.flying) setGlidePose(lizard.mesh, lizard.state === "glide");
+        continue;
+      }
+
+      if (lizard.flying) {
+        if (lizard.state === "perch") {
+          setGlidePose(lizard.mesh, false);
+          lizard.mesh.position.set(lizard.home.x, lizard.home.y, lizard.home.z);
+          lizard.mesh.rotation.z = 0;
+          if (dist < diff.detectRange && baitTime <= 0) {
+            beginGlide(lizard, pickTreeSpot(world, lizard.mesh.position, playerPos));
+          } else if (lizard.timer <= 0) {
+            beginGlide(lizard, pickTreeSpot(world, lizard.mesh.position, null));
+          }
+          continue;
+        }
+
+        setGlidePose(lizard.mesh, true);
+        lizard.glideT += (dt * slow) / lizard.glideDuration;
+        const t = Math.min(1, lizard.glideT);
+        const from = lizard.glideFrom;
+        const to = lizard.glideTo;
+        pos.x = from.x + (to.x - from.x) * t;
+        pos.z = from.z + (to.z - from.z) * t;
+        pos.y = from.y + (to.y - from.y) * t + Math.sin(t * Math.PI) * 0.22;
+        const dx = to.x - from.x;
+        const dz = to.z - from.z;
+        lizard.mesh.rotation.y = Math.atan2(dx, dz) - Math.PI / 2;
+        lizard.mesh.rotation.z = Math.sin(t * Math.PI) * 0.08;
+        if (t >= 1) {
+          lizard.state = "perch";
+          lizard.home = { x: to.x, y: to.y, z: to.z };
+          lizard.mesh.position.set(to.x, to.y, to.z);
+          lizard.timer = 2.2 + Math.random() * 3.4;
+          setGlidePose(lizard.mesh, false);
+        }
         continue;
       }
 

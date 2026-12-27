@@ -116,10 +116,14 @@ export function createPlayer(camera, canvas, world) {
     const speed = keys.has("shift") ? 7.2 : 4.4;
     if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(speed);
     const feet = Math.max(0, camera.position.y - 1.65);
-    const nextX = camera.position.x + wish.x * dt;
-    const nextZ = camera.position.z + wish.z * dt;
-    if (!currentWorld.blocked(nextX, camera.position.z, 0.45, feet)) camera.position.x = nextX;
-    if (!currentWorld.blocked(camera.position.x, nextZ, 0.45, feet)) camera.position.z = nextZ;
+    const travel = Math.hypot(wish.x, wish.z) * dt;
+    const steps = Math.max(1, Math.ceil(travel / 0.16));
+    for (let i = 0; i < steps; i += 1) {
+      const nextX = camera.position.x + (wish.x * dt) / steps;
+      const nextZ = camera.position.z + (wish.z * dt) / steps;
+      if (!currentWorld.blocked(nextX, camera.position.z, 0.45, feet)) camera.position.x = nextX;
+      if (!currentWorld.blocked(camera.position.x, nextZ, 0.45, feet)) camera.position.z = nextZ;
+    }
 
     if (state.holdHeight) {
       state.vy -= 13 * dt;
@@ -128,6 +132,14 @@ export function createPlayer(camera, canvas, world) {
         camera.position.y = 1.65;
         state.vy = 0;
         state.grounded = true;
+      }
+    }
+
+    if (state.grounded && currentWorld.eject) {
+      const freed = currentWorld.eject(camera.position.x, camera.position.z, 0.45);
+      if (freed && !currentWorld.blocked(freed.x, freed.z, 0.45, 0)) {
+        camera.position.x = freed.x;
+        camera.position.z = freed.z;
       }
     }
   }

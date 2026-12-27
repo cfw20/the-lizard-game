@@ -457,7 +457,13 @@ function giveHint() {
     showToast("No missing lizards are in this area. Try another forest area.");
     return;
   }
-  const place = near.lizard.high ? "up high in a tree or on a rock" : "on the forest floor";
+  const place = near.lizard.flying
+    ? near.lizard.state === "glide"
+      ? "gliding between the trees"
+      : "perched on a tree, and it can glide"
+    : near.lizard.high
+      ? "up high in a tree or on a rock"
+      : "on the forest floor";
   hintBanner.hidden = false;
   hintBanner.textContent = `Hint: ${near.lizard.species.name} is ${place}, about ${Math.round(near.dist)} m away.`;
   hintTime = 8;
@@ -531,7 +537,7 @@ function updateTargetText() {
       : "No lizard in your sights.";
     return;
   }
-  const where = lizard.high ? "up high" : "on the floor";
+  const where = lizard.flying ? (lizard.state === "glide" ? "gliding" : "on a tree") : lizard.high ? "up high" : "on the floor";
   target.textContent = `${lizard.species.name} · ${where}${lizard.hidden ? " · partly hidden" : ""}${lizard.state === "flee" ? " · fleeing" : ""}`;
 }
 
@@ -878,8 +884,12 @@ window.__lizardGame = {
       zoo: zooMeters(game),
       house: houseMeters(game),
       lizards: field ? field.lizards.length : 0,
-      highLizards: field ? field.lizards.filter((l) => l.high).length : 0,
-      floorLizards: field ? field.lizards.filter((l) => !l.high).length : 0,
+      highLizards: field ? field.lizards.filter((l) => l.high && !l.flying).length : 0,
+      floorLizards: field ? field.lizards.filter((l) => !l.high && !l.flying).length : 0,
+      flyingLizards: field ? field.lizards.filter((l) => l.flying).length : 0,
+      glidingLizards: field ? field.lizards.filter((l) => l.flying && l.state === "glide").length : 0,
+      groundedLizards: field ? field.lizards.filter((l) => !l.flying).length : 0,
+      grassBlades: world ? world.grassBlades || 0 : 0,
       gear: { ...game.gear },
       lastWaveAdded: game.lastWaveAdded,
       level: game.level || 1,
@@ -961,6 +971,51 @@ window.__lizardGame = {
     if (id === "bag-panel") renderBag();
     openPanel(id);
   },
+  flyerShot() {
+    if (!field) return null;
+    const flyer = field.lizards.find((lizard) => lizard.flying);
+    if (!flyer) return null;
+    field.lizards.forEach((lizard) => {
+      lizard.frozen = false;
+    });
+    flyer.mesh.position.set(0.1, 2.9, 7.5);
+    flyer.home = { x: 0.1, y: 2.9, z: 7.5 };
+    flyer.mesh.scale.setScalar(flyer.mesh.userData.baseScale * 1.7);
+    flyer.mesh.rotation.order = "YXZ";
+    flyer.mesh.rotation.y = 0.15;
+    flyer.mesh.rotation.x = 0.18;
+    flyer.mesh.rotation.z = 0;
+    flyer.state = "glide";
+    flyer.frozen = true;
+    flyer.hidden = false;
+    if (flyer.mesh.userData.wingL) {
+      flyer.mesh.userData.wingL.scale.set(1, 1, flyer.mesh.userData.wingL.userData.side || 1);
+      flyer.mesh.userData.wingL.rotation.z = 0.08;
+    }
+    if (flyer.mesh.userData.wingR) {
+      flyer.mesh.userData.wingR.scale.set(1, 1, flyer.mesh.userData.wingR.userData.side || -1);
+      flyer.mesh.userData.wingR.rotation.z = -0.08;
+    }
+    player.state.holdHeight = false;
+    player.state.vy = 0;
+    camera.position.set(0.35, 4.15, 9.55);
+    const pos = flyer.mesh.position;
+    const dx = pos.x - camera.position.x;
+    const dy = pos.y - camera.position.y;
+    const dz = pos.z - camera.position.z;
+    player.state.yaw = Math.atan2(-dx, -dz);
+    player.state.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+    camera.rotation.y = player.state.yaw;
+    camera.rotation.x = player.state.pitch;
+    if (flashlight) flashlight.intensity = 9;
+    return {
+      name: flyer.species.name,
+      y: flyer.mesh.position.y,
+      flying: flyer.flying,
+      gliding: flyer.state === "glide",
+      wingsSpread: (flyer.mesh.userData.wingL?.scale.x || 0) > 0.8,
+    };
+  },
   closeUp() {
     if (!field) return null;
     const floorLizard = field.lizards.find((lizard) => !lizard.high) || field.nearest(camera.position)?.lizard;
@@ -1015,10 +1070,40 @@ window.__lizardGame = {
     camera.position.set(0, 1.65, 11.4);
     player.state.yaw = 0;
     player.state.pitch = -0.28;
+    player.state.vy = 0;
+    player.state.grounded = true;
     camera.rotation.y = 0;
     camera.rotation.x = -0.28;
     player.state.holdHeight = true;
     return world?.pathObstacle || null;
+  },
+  walkForward(seconds = 1) {
+    if (!player) return null;
+    const steps = Math.max(1, Math.round(seconds / 0.05));
+    player.keys.add("w");
+    for (let i = 0; i < steps; i += 1) player.update(0.05);
+    player.keys.delete("w");
+    return this.pose();
+  },
+  grassShot() {
+    camera.position.set(7.2, 1.55, 3.4);
+    player.state.yaw = 0.9;
+    player.state.pitch = -0.28;
+    player.state.holdHeight = false;
+    camera.rotation.y = 0.9;
+    camera.rotation.x = -0.28;
+    if (flashlight) flashlight.intensity = Math.max(flashlight.intensity, 18);
+    return { grassBlades: world?.grassBlades || 0 };
+  },
+  obstacleShot() {
+    camera.position.set(0, 1.62, 10.15);
+    player.state.yaw = 0;
+    player.state.pitch = -0.58;
+    player.state.holdHeight = false;
+    camera.rotation.y = 0;
+    camera.rotation.x = -0.58;
+    if (flashlight) flashlight.intensity = Math.max(flashlight.intensity, 18);
+    return this.pose();
   },
   travelTo(levelId) {
     travelTo(levelId);
