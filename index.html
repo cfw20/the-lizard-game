@@ -5,8 +5,8 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
     <title>The Lizard Game</title>
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' fill='%23121a16'/><ellipse cx='16' cy='18' rx='10' ry='5' fill='%237fbf7a'/></svg>" />
-    <script type="module" crossorigin src="./assets/index-Dc9ILNuY.js"></script>
-    <link rel="stylesheet" crossorigin href="./assets/index-DRw67E8b.css">
+    <script type="module" crossorigin src="./assets/index-DpGL-RR2.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-DBAdwRZ4.css">
   </head>
   <body>
     <div id="app">
@@ -73,7 +73,6 @@
           <p id="hud-hint">Click the forest to look around. WASD to walk. Space jumps. Aim and click to catch. On a phone or iPad, use the on-screen stick, look pad, and buttons.</p>
           <p id="hud-target"></p>
         </div>
-        <div id="toast" class="toast" hidden></div>
         <div id="touch-controls" hidden>
           <div id="move-stick" class="stick" aria-label="Walk">
             <div id="move-knob" class="knob"></div>
@@ -159,6 +158,7 @@
             <button class="close-btn" data-close="shop-panel" type="button">Close</button>
           </header>
           <p id="shop-summary" class="panel-summary"></p>
+          <p id="shop-status" class="shop-status" hidden></p>
           <div id="shop-list" class="shop-list"></div>
         </div>
       </section>
@@ -238,6 +238,7 @@
           <p id="wave-message"></p>
         </div>
       </section>
+      <div id="toast" class="toast" hidden></div>
     </div>
   </body>
 </html>
