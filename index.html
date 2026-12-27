@@ -16,9 +16,10 @@
           <p class="eyebrow">A dark forest catching adventure</p>
           <h1>The Lizard Game</h1>
           <p class="lede">
-            Walk a dim forest in first person, find lizards on the floor and in
-            the trees, catch them with a net or a gentle capture shooter, and
-            grow the biggest lizard zoo and lizard house you can.
+            Walk five forest areas in first person, jump the fallen logs, find
+            lizards on the floor and in the trees, catch them with a net, a
+            capture shooter, or a charged star net, and grow the biggest lizard
+            zoo and lizard house you can.
           </p>
           <fieldset class="difficulty-pick">
             <legend>Difficulty</legend>
@@ -44,7 +45,10 @@
             <span id="hud-zoo">Zoo 8 m</span>
             <span id="hud-house">House 4 m</span>
             <span id="hud-diff">Normal</span>
+            <span id="hud-level">Dark Grove</span>
+            <span id="hud-special">Star net 0 / 10</span>
           </div>
+          <button id="open-home" class="home-btn" type="button">Home</button>
         </div>
         <div id="crosshair" aria-hidden="true"></div>
         <div id="hint-banner" class="hint-banner" hidden></div>
@@ -52,6 +56,7 @@
           <div class="tool-row">
             <button id="tool-net" class="tool active" type="button">1 · Net</button>
             <button id="tool-shooter" class="tool" type="button">2 · Capture Shooter</button>
+            <button id="tool-special" class="tool" type="button">3 · Star net</button>
             <button id="tool-light" class="tool" type="button">L · Flashlight</button>
           </div>
           <div class="hud-actions">
@@ -59,10 +64,12 @@
             <button id="open-care" type="button">K · Care</button>
             <button id="open-shop" type="button">B · Shop</button>
             <button id="open-bag" type="button">G · Bag</button>
+            <button id="open-areas" type="button">Areas</button>
             <button id="open-create" type="button">M · Make a lizard</button>
             <button id="open-howto" type="button">H · How to play</button>
+            <button id="open-home-bar" type="button">Home</button>
           </div>
-          <p id="hud-hint">Click the forest to look around. WASD to walk. Aim and click to catch. On a phone or iPad, use the on-screen stick, look pad, and buttons.</p>
+          <p id="hud-hint">Click the forest to look around. WASD to walk. Space jumps. Aim and click to catch. On a phone or iPad, use the on-screen stick, look pad, and buttons.</p>
           <p id="hud-target"></p>
         </div>
         <div id="toast" class="toast" hidden></div>
@@ -71,14 +78,19 @@
             <div id="move-knob" class="knob"></div>
           </div>
           <div id="look-pad" class="look-pad" aria-label="Look around">Look</div>
+          <button id="touch-jump" class="jump-btn" type="button">Jump</button>
           <div class="touch-actions">
             <button id="touch-catch" type="button">Catch</button>
+            <button id="touch-jump-grid" type="button">Jump</button>
+            <button id="touch-special" type="button">Star net</button>
             <button id="touch-net" type="button">Net</button>
             <button id="touch-shooter" type="button">Shooter</button>
             <button id="touch-collection" type="button">Collection</button>
             <button id="touch-care" type="button">Care</button>
             <button id="touch-shop" type="button">Shop</button>
             <button id="touch-bag" type="button">Bag</button>
+            <button id="touch-areas" type="button">Areas</button>
+            <button id="touch-home" type="button">Home</button>
           </div>
         </div>
       </div>
@@ -90,9 +102,9 @@
             <button class="close-btn" data-close="howto-panel" type="button">Close</button>
           </header>
           <ol class="howto-list">
-            <li><strong>Look and walk.</strong> On a computer, click the forest, then move the mouse to look. WASD or arrow keys walk. Shift sprints. Esc frees the mouse. On a phone or iPad, use the left stick to walk and drag the look pad to look around.</li>
-            <li><strong>Search the dark forest.</strong> Most lizards stay on the forest floor. Some climb trees, logs, and high rocks. Use the flashlight (L) to pick them out of the dark.</li>
-            <li><strong>Catch gently.</strong> Press 1 for the net (close range) or 2 for the capture shooter (a soft net ball). Click or press E. On touch screens, tap Net or Shooter, then Catch. Lizards flee or hide, but they can still be caught. They are never hurt.</li>
+            <li><strong>Look and walk.</strong> On a computer, click the forest, then move the mouse to look. WASD or arrow keys walk. Shift sprints. Space jumps over fallen logs and low obstacles. Esc frees the mouse. On a phone or iPad, use the left stick to walk, drag the look pad to look around, and tap Jump.</li>
+            <li><strong>Search the forest areas.</strong> There are five areas: Dark Grove, Mossy Creek, Rocky Ridge, Moonlit Canopy, and Fern Hollow. Open Areas, or walk through the glowing gate, to move between them. Most lizards stay on the forest floor. Some climb trees, logs, and high rocks. Use the flashlight (L) to pick them out of the dark.</li>
+            <li><strong>Catch gently.</strong> Press 1 for the net (close range) or 2 for the capture shooter (a soft net ball). Click or press E. On touch screens, tap Net or Shooter, then Catch. After 10 catches, the star net is charged. Press 3 or tap Star net for a gentle unlimited-range capture. Lizards flee or hide, but they can still be caught. They are never hurt.</li>
             <li><strong>Choose a difficulty.</strong> Easy lizards are easier to spot. Normal is pretty hard but fair. Hard is darker and the lizards are quicker.</li>
             <li><strong>Use the shop.</strong> Spend coins on hints, better nets, better capture shooters, bait, a brighter flashlight, and nest boxes for the zoo.</li>
             <li><strong>Collect species.</strong> Every catch goes in the species book. Search and filter when the list grows past 100.</li>
@@ -101,6 +113,7 @@
             <li><strong>Build the zoo.</strong> Each new species makes the lizard zoo and lizard house bigger. Walk to the clearing to see them.</li>
             <li><strong>Make a species.</strong> Invent a lizard with your own name, colors, and features. It joins the collection and the zoo.</li>
             <li><strong>Finish a set.</strong> Catch every wild species in the current set and 100 more species arrive in the forest.</li>
+            <li><strong>Go home.</strong> Press Home when you want to stop. Progress stays saved, and Continue brings you back.</li>
           </ol>
         </div>
       </section>
@@ -201,6 +214,17 @@
             <div id="create-preview" class="create-preview" aria-hidden="true"></div>
             <button class="btn primary" type="submit">Add to collection and zoo</button>
           </form>
+        </div>
+      </section>
+
+      <section id="areas-panel" class="overlay panel" hidden>
+        <div class="panel-card">
+          <header>
+            <h2>Forest areas</h2>
+            <button class="close-btn" data-close="areas-panel" type="button">Close</button>
+          </header>
+          <p class="panel-summary">Each area has its own lizards to find. The zoo and lizard house stay in Dark Grove.</p>
+          <div id="areas-list" class="areas-list"></div>
         </div>
       </section>
 

@@ -11,7 +11,11 @@ import {
   takeFromBag,
   bagLizards,
   rankedCaught,
+  specialStatus,
+  consumeSpecial,
+  missingInLevel,
 } from "../src/state.js";
+import { LEVELS } from "../src/levels.js";
 import { currentSet } from "../src/species.js";
 
 test("shop sells hints, better nets, better shooters, and nest boxes", () => {
@@ -60,4 +64,26 @@ test("caught lizards have strength and can go in and out of the bag", () => {
   assert.equal(bagLizards(game).length, 1);
   const ranked = rankedCaught(game);
   assert.ok(ranked[0].strength >= ranked[1].strength);
+});
+
+test("star net charges after ten catches and resets when used", () => {
+  const game = createNewGame("easy");
+  const set = currentSet(game.catalog, 1);
+  for (let i = 0; i < 9; i += 1) catchSpecies(game, set[i].id);
+  assert.equal(specialStatus(game).ready, false);
+  assert.equal(specialStatus(game).charge, 9);
+  catchSpecies(game, set[9].id);
+  assert.equal(specialStatus(game).ready, true);
+  assert.equal(consumeSpecial(game), true);
+  assert.equal(specialStatus(game).charge, 0);
+  assert.equal(consumeSpecial(game), false);
+});
+
+test("each forest area has lizards to find", () => {
+  const game = createNewGame("normal");
+  assert.equal(LEVELS.length, 5);
+  LEVELS.forEach((level) => {
+    assert.ok(missingInLevel(game, level.id).length > 0);
+  });
+  assert.equal(game.catalog.filter((s) => s.origin !== "player").length, 100);
 });

@@ -7,6 +7,7 @@ import {
   wildSpecies,
 } from "./species.js";
 import { canBuy, SHOP_ITEMS } from "./shop.js";
+import { LEVELS, levelForSpecies } from "./levels.js";
 
 export const SAVE_KEY = "the-lizard-game-save-v1";
 
@@ -21,7 +22,7 @@ export const DIFFICULTY = {
     lizardGlow: 0.45,
     ambient: 0.34,
     fogDensity: 0.018,
-    spawnCount: 12,
+    spawnCount: 22,
     highShare: 0.22,
   },
   normal: {
@@ -34,7 +35,7 @@ export const DIFFICULTY = {
     lizardGlow: 0.28,
     ambient: 0.2,
     fogDensity: 0.026,
-    spawnCount: 11,
+    spawnCount: 20,
     highShare: 0.28,
   },
   hard: {
@@ -47,7 +48,7 @@ export const DIFFICULTY = {
     lizardGlow: 0.16,
     ambient: 0.12,
     fogDensity: 0.034,
-    spawnCount: 10,
+    spawnCount: 18,
     highShare: 0.34,
   },
 };
@@ -83,7 +84,28 @@ export function createNewGame(difficulty = "normal") {
     lastWaveAdded: 0,
     lastCatchId: null,
     bag: [],
+    level: 1,
+    specialCharge: 0,
+    catchesTotal: 0,
   };
+}
+
+export const SPECIAL_NEEDED = 10;
+
+export function specialStatus(game) {
+  const charge = Math.max(0, Math.min(SPECIAL_NEEDED, game.specialCharge || 0));
+  return {
+    charge,
+    needed: SPECIAL_NEEDED,
+    ready: charge >= SPECIAL_NEEDED,
+    left: Math.max(0, SPECIAL_NEEDED - charge),
+  };
+}
+
+export function consumeSpecial(game) {
+  if (!specialStatus(game).ready) return false;
+  game.specialCharge = 0;
+  return true;
 }
 
 function hashString(text) {
@@ -174,6 +196,8 @@ export function catchSpecies(game, speciesId) {
   game.coins += 12;
   game.lastCatchId = speciesId;
   game.lastWaveAdded = 0;
+  game.catchesTotal = (game.catchesTotal || 0) + 1;
+  game.specialCharge = Math.min(SPECIAL_NEEDED, (game.specialCharge || 0) + 1);
   let unlocked = null;
   if (species.origin !== "player" && isSetComplete(game.catalog, game.wave, game.caught)) {
     const next = addNextWave(game);
@@ -248,6 +272,10 @@ export function missingWild(game) {
   return currentSet(game.catalog, game.wave).filter((s) => !game.caught[s.id]);
 }
 
+export function missingInLevel(game, level = game.level || 1) {
+  return missingWild(game).filter((species) => levelForSpecies(species, game.catalog, game.wave) === level);
+}
+
 export function serializeGame(game) {
   return JSON.stringify(game);
 }
@@ -259,6 +287,9 @@ export function loadGame() {
     const data = JSON.parse(raw);
     if (!data || !Array.isArray(data.catalog) || data.catalog.length < 100) return null;
     if (!Array.isArray(data.bag)) data.bag = [];
+    if (!LEVELS.some((level) => level.id === data.level)) data.level = 1;
+    if (typeof data.specialCharge !== "number") data.specialCharge = 0;
+    if (typeof data.catchesTotal !== "number") data.catchesTotal = 0;
     return data;
   } catch {
     return null;

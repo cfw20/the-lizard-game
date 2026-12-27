@@ -11,8 +11,12 @@ export function createPlayer(camera, canvas, world) {
     touchMoveX: 0,
     touchMoveZ: 0,
     holdHeight: true,
+    vy: 0,
+    grounded: true,
+    jumpQueued: false,
   };
 
+  let currentWorld = world;
   camera.position.set(0, 1.65, 12);
   camera.rotation.order = "YXZ";
 
@@ -24,11 +28,12 @@ export function createPlayer(camera, canvas, world) {
 
   function onKey(e, down) {
     const key = e.key.toLowerCase();
-    if (["arrowup", "arrowdown", "arrowleft", "arrowright"].includes(key) || ["w", "a", "s", "d"].includes(key)) {
+    if (["arrowup", "arrowdown", "arrowleft", "arrowright", " ", "spacebar"].includes(key) || ["w", "a", "s", "d"].includes(key)) {
       e.preventDefault();
     }
-    if (down) keys.add(key);
-    else keys.delete(key);
+    if (down) keys.add(key === " " ? "space" : key);
+    else keys.delete(key === " " ? "space" : key);
+    if (down && (key === " " || key === "spacebar")) state.jumpQueued = true;
   }
 
   window.addEventListener("keydown", (e) => onKey(e, true));
@@ -68,6 +73,28 @@ export function createPlayer(camera, canvas, world) {
     applyLook();
   }
 
+  function jump() {
+    if (!state.grounded) return false;
+    state.vy = 6.8;
+    state.grounded = false;
+    state.jumpQueued = false;
+    return true;
+  }
+
+  function setWorld(nextWorld) {
+    currentWorld = nextWorld;
+  }
+
+  function resetPosition() {
+    camera.position.set(0, 1.65, 12);
+    state.yaw = 0;
+    state.pitch = 0;
+    state.vy = 0;
+    state.grounded = true;
+    state.holdHeight = true;
+    applyLook();
+  }
+
   function update(dt) {
     const forward = new THREE.Vector3(-Math.sin(state.yaw), 0, -Math.cos(state.yaw));
     const right = new THREE.Vector3(Math.cos(state.yaw), 0, -Math.sin(state.yaw));
@@ -84,14 +111,26 @@ export function createPlayer(camera, canvas, world) {
     if (keys.has("arrowright")) state.yaw -= 1.6 * dt;
     applyLook();
 
+    if (state.jumpQueued || keys.has("space")) jump();
+
     const speed = keys.has("shift") ? 7.2 : 4.4;
     if (wish.lengthSq() > 0) wish.normalize().multiplyScalar(speed);
+    const feet = Math.max(0, camera.position.y - 1.65);
     const nextX = camera.position.x + wish.x * dt;
     const nextZ = camera.position.z + wish.z * dt;
-    if (!world.blocked(nextX, camera.position.z)) camera.position.x = nextX;
-    if (!world.blocked(camera.position.x, nextZ)) camera.position.z = nextZ;
-    if (state.holdHeight) camera.position.y = 1.65;
+    if (!currentWorld.blocked(nextX, camera.position.z, 0.45, feet)) camera.position.x = nextX;
+    if (!currentWorld.blocked(camera.position.x, nextZ, 0.45, feet)) camera.position.z = nextZ;
+
+    if (state.holdHeight) {
+      state.vy -= 13 * dt;
+      camera.position.y += state.vy * dt;
+      if (camera.position.y <= 1.65) {
+        camera.position.y = 1.65;
+        state.vy = 0;
+        state.grounded = true;
+      }
+    }
   }
 
-  return { state, keys, update, camera, setTouchMove, addLook };
+  return { state, keys, update, camera, setTouchMove, addLook, jump, setWorld, resetPosition };
 }

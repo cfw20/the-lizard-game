@@ -15,10 +15,13 @@ import {
   houseMeters,
   lizardStrength,
   loadGame,
+  missingInLevel,
   missingWild,
   putInBag,
   rankedCaught,
   saveGame,
+  specialStatus,
+  consumeSpecial,
   takeFromBag,
   tickCare,
   useBait,
@@ -29,6 +32,7 @@ import {
 } from "./state.js";
 import { canBuy, flashlightStats, itemOwned, netStats, SHOP_ITEMS, shooterStats } from "./shop.js";
 import { countByOrigin } from "./species.js";
+import { LEVELS, levelById } from "./levels.js";
 
 const canvas = document.getElementById("game-canvas");
 const startScreen = document.getElementById("start-screen");
@@ -40,6 +44,8 @@ const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.08;
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 180);
@@ -102,11 +108,64 @@ function updateHud() {
   document.getElementById("hud-zoo").textContent = `Zoo ${zooMeters(game)} m`;
   document.getElementById("hud-house").textContent = `House ${houseMeters(game)} m`;
   document.getElementById("hud-diff").textContent = difficultyOf(game).label;
+  document.getElementById("hud-level").textContent = levelById(game.level || 1).name;
+  const special = specialStatus(game);
+  const specialLabel = special.ready ? "Star net ready" : `Star net ${special.charge} / ${special.needed}`;
+  document.getElementById("hud-special").textContent = specialLabel;
+  document.getElementById("hud-special").classList.toggle("ready", special.ready);
   document.getElementById("tool-net").textContent = `1 · ${netStats(game.gear.net).name}`;
   document.getElementById("tool-shooter").textContent = `2 · ${shooterStats(game.gear.shooter).name}`;
+  document.getElementById("tool-special").textContent = special.ready ? "3 · Star net ready" : `3 · Star net ${special.charge}/${special.needed}`;
   document.getElementById("tool-light").textContent = `L · ${lightOn ? "Flashlight on" : "Flashlight off"}`;
   document.getElementById("tool-net").classList.toggle("active", tool === "net");
   document.getElementById("tool-shooter").classList.toggle("active", tool === "shooter");
+  document.getElementById("tool-special").classList.toggle("active", tool === "special");
+  document.getElementById("tool-special").classList.toggle("ready", special.ready);
+  const touchSpecial = document.getElementById("touch-special");
+  if (touchSpecial) {
+    touchSpecial.textContent = special.ready ? "Star net ready" : `Star ${special.charge}/10`;
+    touchSpecial.classList.toggle("ready", special.ready);
+  }
+}
+
+function renderAreas() {
+  const list = document.getElementById("areas-list");
+  list.innerHTML = "";
+  LEVELS.forEach((level) => {
+    const row = document.createElement("div");
+    row.className = `area-row${(game.level || 1) === level.id ? " current" : ""}`;
+    const left = missingInLevel(game, level.id).length;
+    row.innerHTML = `
+      <div>
+        <strong>${level.name}</strong>
+        <p>${level.blurb} ${left} lizard${left === 1 ? "" : "s"} still to find here.</p>
+      </div>
+      <button type="button" data-level="${level.id}">${(game.level || 1) === level.id ? "Here" : "Go"}</button>
+    `;
+    list.appendChild(row);
+  });
+}
+
+function travelTo(levelId) {
+  const next = levelById(levelId);
+  game.level = next.id;
+  startWorld();
+  updateHud();
+  saveGame(game);
+  closePanels();
+  showToast(`${next.name}. ${next.blurb}`);
+}
+
+function goHome() {
+  if (!playing) return;
+  saveGame(game);
+  playing = false;
+  closePanels();
+  hud.hidden = true;
+  document.getElementById("touch-controls").hidden = true;
+  startScreen.hidden = false;
+  document.getElementById("continue-btn").hidden = false;
+  if (document.pointerLockElement) document.exitPointerLock();
 }
 
 function refreshZoo() {
@@ -272,7 +331,12 @@ function afterCatch(result) {
   refreshZoo();
   updateHud();
   saveGame(game);
-  showToast(`Caught ${result.species.name}! Added to the species collection.`);
+  const special = specialStatus(game);
+  showToast(
+    special.ready
+      ? `Caught ${result.species.name}! The star net is charged.`
+      : `Caught ${result.species.name}! Star net ${special.charge} / ${special.needed}.`,
+  );
   if (result.unlocked) {
     document.getElementById("wave-message").textContent =
       `You finished this set. ${result.unlocked} new lizard species have arrived in the forest. The collection now holds ${wildTotal(game)} wild species.`;
@@ -342,9 +406,39 @@ function updateProjectiles(dt) {
   }
 }
 
+function fireSpecial() {
+  const special = specialStatus(game);
+  if (!special.ready) {
+    showToast(`Star net needs ${special.left} more catch${special.left === 1 ? "" : "es"}.`);
+    return;
+  }
+  const lizard = field.aimed(camera, 180, 0.86);
+  if (!lizard) {
+    showToast("Aim the star net at a lizard. It reaches any distance.");
+    return;
+  }
+  consumeSpecial(game);
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  const dist = camera.position.distanceTo(lizard.mesh.position);
+  const beam = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05, 0.12, dist, 8),
+    new THREE.MeshStandardMaterial({ color: "#f0e2b0", emissive: "#d7b15a", emissiveIntensity: 1.2 }),
+  );
+  beam.position.copy(camera.position).add(dir.clone().multiplyScalar(dist / 2));
+  beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  scene.add(beam);
+  window.setTimeout(() => scene.remove(beam), 280);
+  tryCatch(lizard, 0.4);
+  game.specialCharge = 0;
+  updateHud();
+  saveGame(game);
+}
+
 function useCatch() {
   if (!playing || panelOpen()) return;
   if (tool === "net") fireNet();
+  else if (tool === "special") fireSpecial();
   else fireShooter();
 }
 
@@ -360,7 +454,7 @@ function giveHint() {
   }
   const near = field.nearest(camera.position);
   if (!near) {
-    showToast("No missing lizards are nearby.");
+    showToast("No missing lizards are in this area. Try another forest area.");
     return;
   }
   const place = near.lizard.high ? "up high in a tree or on a rock" : "on the forest floor";
@@ -385,8 +479,13 @@ function startWorld() {
   while (scene.children.length) scene.remove(scene.children[0]);
   scene.add(camera);
   const diff = difficultyOf(game);
-  world = createWorld(scene, diff);
-  player = createPlayer(camera, canvas, world);
+  if (!game.level) game.level = 1;
+  world = createWorld(scene, diff, game.level);
+  if (!player) player = createPlayer(camera, canvas, world);
+  else {
+    player.setWorld(world);
+    player.resetPosition();
+  }
   field = createLizardField(scene, world, game);
   setupFlashlight();
   lastZoo = 0;
@@ -409,6 +508,8 @@ function syncTouchControls() {
 function beginPlay(fromSave) {
   if (!fromSave) game = createNewGame(selectedDifficulty());
   if (!Array.isArray(game.bag)) game.bag = [];
+  if (!game.level) game.level = 1;
+  if (typeof game.specialCharge !== "number") game.specialCharge = 0;
   playing = true;
   startScreen.hidden = true;
   hud.hidden = false;
@@ -416,12 +517,12 @@ function beginPlay(fromSave) {
   updateHud();
   syncTouchControls();
   saveGame(game);
-  showToast("The forest is dark. Use the flashlight and look for lizards on the floor and in the trees.");
+  showToast(`${levelById(game.level).name} is dark. Jump the logs, and look for lizards on the floor and in the trees.`);
 }
 
 function updateTargetText() {
-  const stats = tool === "net" ? netStats(game.gear.net) : shooterStats(game.gear.shooter);
-  const lizard = field.aimed(camera, stats.range);
+  const stats = tool === "net" ? netStats(game.gear.net) : tool === "special" ? { range: 180 } : shooterStats(game.gear.shooter);
+  const lizard = field.aimed(camera, stats.range, tool === "special" ? 0.86 : 0.9);
   const target = document.getElementById("hud-target");
   if (!lizard) {
     const near = field.nearest(camera.position);
@@ -438,6 +539,11 @@ function tick() {
   const dt = Math.min(clock.getDelta(), 0.05);
   if (playing && world && player && field) {
     if (!panelOpen()) player.update(dt);
+    world.update?.(dt);
+    if (!panelOpen() && world.nearGate?.(camera.position.x, camera.position.z)) {
+      const nextId = (game.level || 1) >= LEVELS.length ? 1 : (game.level || 1) + 1;
+      travelTo(nextId);
+    }
     field.update(dt, camera.position, baitTime);
     updateProjectiles(dt);
     tickCare(game, dt);
@@ -491,6 +597,17 @@ document.getElementById("open-bag").addEventListener("click", () => {
   renderBag();
   openPanel("bag-panel");
 });
+document.getElementById("open-areas").addEventListener("click", () => {
+  renderAreas();
+  openPanel("areas-panel");
+});
+document.getElementById("open-home").addEventListener("click", goHome);
+document.getElementById("open-home-bar").addEventListener("click", goHome);
+document.getElementById("areas-list").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-level]");
+  if (!btn) return;
+  travelTo(Number(btn.dataset.level));
+});
 document.getElementById("open-create").addEventListener("click", () => openPanel("create-panel"));
 document.getElementById("tool-net").addEventListener("click", () => {
   tool = "net";
@@ -499,6 +616,11 @@ document.getElementById("tool-net").addEventListener("click", () => {
 document.getElementById("tool-shooter").addEventListener("click", () => {
   tool = "shooter";
   updateHud();
+});
+document.getElementById("tool-special").addEventListener("click", () => {
+  tool = "special";
+  updateHud();
+  fireSpecial();
 });
 document.getElementById("tool-light").addEventListener("click", () => {
   lightOn = !lightOn;
@@ -605,6 +727,19 @@ function bindTouchControls() {
     tool = "shooter";
     updateHud();
   });
+  document.getElementById("touch-special").addEventListener("click", () => {
+    tool = "special";
+    updateHud();
+    fireSpecial();
+  });
+  const jumpNow = () => player?.jump();
+  document.getElementById("touch-jump").addEventListener("click", jumpNow);
+  document.getElementById("touch-jump-grid").addEventListener("click", jumpNow);
+  document.getElementById("touch-areas").addEventListener("click", () => {
+    renderAreas();
+    openPanel("areas-panel");
+  });
+  document.getElementById("touch-home").addEventListener("click", goHome);
   document.getElementById("touch-collection").addEventListener("click", () => {
     renderCollection();
     openPanel("collection-panel");
@@ -688,6 +823,11 @@ window.addEventListener("keydown", (e) => {
     tool = "shooter";
     updateHud();
   }
+  if (key === "3") {
+    tool = "special";
+    updateHud();
+    fireSpecial();
+  }
   if (key === "l") {
     lightOn = !lightOn;
     setupFlashlight();
@@ -709,6 +849,10 @@ window.addEventListener("keydown", (e) => {
   if (key === "g") {
     renderBag();
     openPanel("bag-panel");
+  }
+  if (key === "p") {
+    renderAreas();
+    openPanel("areas-panel");
   }
   if (key === "m") openPanel("create-panel");
   if (key === "h") openPanel("howto-panel");
@@ -738,6 +882,10 @@ window.__lizardGame = {
       floorLizards: field ? field.lizards.filter((l) => !l.high).length : 0,
       gear: { ...game.gear },
       lastWaveAdded: game.lastWaveAdded,
+      level: game.level || 1,
+      levelName: levelById(game.level || 1).name,
+      special: specialStatus(game),
+      homeVisible: !startScreen.hidden,
     };
   },
   start(difficulty = "easy") {
@@ -820,8 +968,8 @@ window.__lizardGame = {
     field.lizards.forEach((lizard) => {
       lizard.frozen = false;
     });
-    floorLizard.mesh.position.set(0.35, 0.2, 6.2);
-    floorLizard.home = { x: 0.35, y: 0.2, z: 6.2 };
+    floorLizard.mesh.position.set(0.2, 0.2, 10.8);
+    floorLizard.home = { x: 0.2, y: 0.2, z: 10.8 };
     const pos = floorLizard.mesh.position;
     floorLizard.mesh.rotation.y = 0;
     floorLizard.state = "bask";
@@ -829,9 +977,9 @@ window.__lizardGame = {
     floorLizard.frozen = true;
     floorLizard.mesh.scale.setScalar(floorLizard.mesh.userData.baseScale * 1.35);
     player.state.holdHeight = false;
-    const reach = 1.95 * Math.max(floorLizard.mesh.userData.baseScale, 0.9);
-    camera.position.set(pos.x + 0.92, pos.y + 0.46, pos.z + reach);
-    const dx = pos.x - 0.25 - camera.position.x;
+    const reach = 2.15 * Math.max(floorLizard.mesh.userData.baseScale, 0.95);
+    camera.position.set(pos.x + 1.2, pos.y + 0.5, pos.z + reach);
+    const dx = pos.x - 0.15 - camera.position.x;
     const dy = pos.y + 0.02 - camera.position.y;
     const dz = pos.z - camera.position.z;
     player.state.yaw = Math.atan2(-dx, -dz);
@@ -849,10 +997,52 @@ window.__lizardGame = {
   pose() {
     return {
       x: camera.position.x,
+      y: camera.position.y,
       z: camera.position.z,
       yaw: player?.state.yaw ?? 0,
       pitch: player?.state.pitch ?? 0,
+      grounded: player?.state.grounded ?? true,
     };
+  },
+  goHome() {
+    goHome();
+    return this.snapshot();
+  },
+  jump() {
+    return player ? player.jump() : false;
+  },
+  faceObstacle() {
+    camera.position.set(0, 1.65, 11.4);
+    player.state.yaw = 0;
+    player.state.pitch = -0.28;
+    camera.rotation.y = 0;
+    camera.rotation.x = -0.28;
+    player.state.holdHeight = true;
+    return world?.pathObstacle || null;
+  },
+  travelTo(levelId) {
+    travelTo(levelId);
+    return this.snapshot();
+  },
+  viewLevel() {
+    camera.position.set(3.2, 1.7, 2.4);
+    player.state.yaw = 0.35;
+    player.state.pitch = -0.08;
+    camera.rotation.y = 0.35;
+    camera.rotation.x = -0.08;
+    return this.snapshot();
+  },
+  chargeSpecial(amount = 10) {
+    game.specialCharge = Math.min(10, amount);
+    updateHud();
+    saveGame(game);
+    return specialStatus(game);
+  },
+  fireSpecial() {
+    tool = "special";
+    this.lookAtNearest();
+    fireSpecial();
+    return specialStatus(game);
   },
   bagState() {
     return {
