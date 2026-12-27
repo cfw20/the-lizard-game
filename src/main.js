@@ -1,0 +1,625 @@
+import * as THREE from "three";
+import { createWorld } from "./world.js";
+import { createPlayer } from "./player.js";
+import { createLizardField } from "./lizards.js";
+import {
+  addPlayerSpecies,
+  averageCare,
+  buyItem,
+  careFor,
+  catchSpecies,
+  caughtLizards,
+  createNewGame,
+  difficultyOf,
+  houseMeters,
+  loadGame,
+  missingWild,
+  saveGame,
+  tickCare,
+  useBait,
+  useHint,
+  wildCaughtCount,
+  wildTotal,
+  zooMeters,
+} from "./state.js";
+import { canBuy, flashlightStats, itemOwned, netStats, SHOP_ITEMS, shooterStats } from "./shop.js";
+import { countByOrigin } from "./species.js";
+
+const canvas = document.getElementById("game-canvas");
+const startScreen = document.getElementById("start-screen");
+const hud = document.getElementById("hud");
+const toastEl = document.getElementById("toast");
+const hintBanner = document.getElementById("hint-banner");
+
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.08, 180);
+
+let game = createNewGame("normal");
+let world = null;
+let player = null;
+let field = null;
+let flashlight = null;
+let lightOn = true;
+let tool = "net";
+let baitTime = 0;
+let hintTime = 0;
+let playing = false;
+let toastTimer = 0;
+let projectiles = [];
+let lastZoo = 0;
+let lastHouse = 0;
+let clock = new THREE.Clock();
+
+function selectedDifficulty() {
+  return document.querySelector('input[name="difficulty"]:checked')?.value || "normal";
+}
+
+function showToast(text) {
+  toastEl.hidden = false;
+  toastEl.textContent = text;
+  toastTimer = 2.6;
+}
+
+function panelOpen() {
+  return [...document.querySelectorAll(".panel")].some((panel) => !panel.hidden);
+}
+
+function closePanels() {
+  document.querySelectorAll(".panel").forEach((panel) => {
+    panel.hidden = true;
+  });
+}
+
+function openPanel(id) {
+  closePanels();
+  const panel = document.getElementById(id);
+  if (panel) panel.hidden = false;
+  if (document.pointerLockElement) document.exitPointerLock();
+}
+
+function updateHud() {
+  document.getElementById("hud-species").textContent = `Wild species ${wildCaughtCount(game)} / ${wildTotal(game)}`;
+  document.getElementById("hud-coins").textContent = `Coins ${game.coins}`;
+  document.getElementById("hud-zoo").textContent = `Zoo ${zooMeters(game)} m`;
+  document.getElementById("hud-house").textContent = `House ${houseMeters(game)} m`;
+  document.getElementById("hud-diff").textContent = difficultyOf(game).label;
+  document.getElementById("tool-net").textContent = `1 · ${netStats(game.gear.net).name}`;
+  document.getElementById("tool-shooter").textContent = `2 · ${shooterStats(game.gear.shooter).name}`;
+  document.getElementById("tool-light").textContent = `L · ${lightOn ? "Flashlight on" : "Flashlight off"}`;
+  document.getElementById("tool-net").classList.toggle("active", tool === "net");
+  document.getElementById("tool-shooter").classList.toggle("active", tool === "shooter");
+}
+
+function refreshZoo() {
+  if (!world) return;
+  const zoo = zooMeters(game);
+  const house = houseMeters(game);
+  if (zoo !== lastZoo || house !== lastHouse) {
+    world.rebuildZoo(zoo, house, game.gear.nests);
+    lastZoo = zoo;
+    lastHouse = house;
+  }
+  world.setTrailVisible(game.gear.trail);
+}
+
+function renderCollection() {
+  const search = document.getElementById("collection-search").value.trim().toLowerCase();
+  const filter = document.getElementById("collection-filter").value;
+  const counts = countByOrigin(game.catalog);
+  document.getElementById("collection-summary").textContent =
+    `${wildCaughtCount(game)} of ${wildTotal(game)} wild species caught · ${counts.real} real · ${counts.madeup} made-up · ${counts.player} made by you · set ${game.wave}`;
+  const grid = document.getElementById("collection-grid");
+  grid.innerHTML = "";
+  const rows = game.catalog.filter((species) => {
+    const caught = Boolean(game.caught[species.id]);
+    if (filter === "caught" && !caught) return false;
+    if (filter === "missing" && caught) return false;
+    if (filter === "real" && species.origin !== "real") return false;
+    if (filter === "madeup" && species.origin !== "madeup") return false;
+    if (filter === "player" && species.origin !== "player") return false;
+    if (search && !`${species.name} ${species.latin}`.toLowerCase().includes(search)) return false;
+    return true;
+  });
+  rows.forEach((species) => {
+    const caught = Boolean(game.caught[species.id]);
+    const card = document.createElement("article");
+    card.className = `species-card${caught ? "" : " missing"}`;
+    card.innerHTML = `
+      <div class="swatch" style="background: linear-gradient(90deg, ${species.body}, ${species.belly})"></div>
+      <h3>${caught ? species.name : "Unknown lizard"}</h3>
+      <p>${caught ? species.latin : "Still missing"} · ${species.origin === "player" ? "made by you" : species.origin === "madeup" ? "made-up" : "real"}</p>
+      <p>${caught ? `${species.size} · ${species.feature}` : "Search the forest"}</p>
+    `;
+    grid.appendChild(card);
+  });
+}
+
+function renderCare() {
+  const list = document.getElementById("care-list");
+  const lizards = caughtLizards(game);
+  document.getElementById("care-summary").textContent = lizards.length
+    ? `${lizards.length} lizards in your care · average happiness ${Math.round(averageCare(game))}`
+    : "Catch a lizard first, then feed it, give it water, and play.";
+  list.innerHTML = "";
+  lizards.forEach((species) => {
+    const care = game.care[species.id];
+    const row = document.createElement("div");
+    row.className = "care-row";
+    row.innerHTML = `
+      <div>
+        <strong>${species.name}</strong>
+        <p class="care-meters">Food ${Math.round(care.hunger)} · Water ${Math.round(care.thirst)} · Happy ${Math.round(care.happiness)}</p>
+      </div>
+      <div class="care-actions">
+        <button type="button" data-care="feed" data-id="${species.id}">Feed</button>
+        <button type="button" data-care="water" data-id="${species.id}">Water</button>
+        <button type="button" data-care="play" data-id="${species.id}">Play</button>
+      </div>
+    `;
+    list.appendChild(row);
+  });
+}
+
+function renderShop() {
+  document.getElementById("shop-summary").textContent =
+    `You have ${game.coins} coins. Hints left: ${game.gear.hints}. Bait left: ${game.gear.bait}. Nest boxes: ${game.gear.nests}.`;
+  const list = document.getElementById("shop-list");
+  list.innerHTML = "";
+  SHOP_ITEMS.forEach((item) => {
+    const owned = itemOwned(game, item);
+    const row = document.createElement("div");
+    row.className = "shop-row";
+    row.innerHTML = `
+      <div>
+        <strong>${item.name}</strong>
+        <p>${item.detail}</p>
+      </div>
+      <div class="buy">
+        <span>${item.price} coins</span>
+        <button type="button" data-buy="${item.id}" ${owned || !canBuy(game, item) ? "disabled" : ""}>
+          ${owned ? "Owned" : "Buy"}
+        </button>
+      </div>
+    `;
+    list.appendChild(row);
+  });
+}
+
+function afterCatch(result) {
+  if (!result.ok) {
+    if (result.reason === "already") showToast(`${result.species.name} is already in your collection.`);
+    return;
+  }
+  field.refresh();
+  refreshZoo();
+  updateHud();
+  saveGame(game);
+  showToast(`Caught ${result.species.name}! Added to the species collection.`);
+  if (result.unlocked) {
+    document.getElementById("wave-message").textContent =
+      `You finished this set. ${result.unlocked} new lizard species have arrived in the forest. The collection now holds ${wildTotal(game)} wild species.`;
+    openPanel("wave-panel");
+  }
+}
+
+function tryCatch(lizard, chanceBonus = 0) {
+  if (!lizard) {
+    showToast("No lizard in range. Get closer, aim, and try again.");
+    return false;
+  }
+  const diff = difficultyOf(game);
+  const moving = lizard.state === "flee" ? 0.16 : 0;
+  const hidden = lizard.hidden ? 0.1 : 0;
+  const chance = Math.min(0.96, diff.catchWindow + chanceBonus - moving - hidden);
+  if (Math.random() > chance) {
+    lizard.state = "flee";
+    showToast(`${lizard.species.name} slipped away. Follow it and try again.`);
+    return false;
+  }
+  afterCatch(catchSpecies(game, lizard.species.id));
+  return true;
+}
+
+function fireNet() {
+  const stats = netStats(game.gear.net);
+  const lizard = field.aimed(camera, stats.range + stats.radius);
+  tryCatch(lizard, stats.catchBonus);
+}
+
+function fireShooter() {
+  const stats = shooterStats(game.gear.shooter);
+  const dir = new THREE.Vector3();
+  camera.getWorldDirection(dir);
+  const mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.12, 8, 8),
+    new THREE.MeshStandardMaterial({ color: "#d7e8c8", emissive: "#8fbf7a", emissiveIntensity: 0.8 }),
+  );
+  mesh.position.copy(camera.position).add(dir.clone().multiplyScalar(0.6));
+  scene.add(mesh);
+  projectiles.push({
+    mesh,
+    vel: dir.multiplyScalar(stats.speed),
+    life: stats.range / stats.speed,
+    stats,
+  });
+}
+
+function updateProjectiles(dt) {
+  for (let i = projectiles.length - 1; i >= 0; i -= 1) {
+    const shot = projectiles[i];
+    shot.life -= dt;
+    shot.mesh.position.addScaledVector(shot.vel, dt);
+    let hit = null;
+    for (const lizard of field.lizards) {
+      if (shot.mesh.position.distanceTo(lizard.mesh.position) < shot.stats.radius + 0.35) {
+        hit = lizard;
+        break;
+      }
+    }
+    if (hit || shot.life <= 0) {
+      scene.remove(shot.mesh);
+      projectiles.splice(i, 1);
+      if (hit) tryCatch(hit, shot.stats.catchBonus);
+    }
+  }
+}
+
+function useCatch() {
+  if (!playing || panelOpen()) return;
+  if (tool === "net") fireNet();
+  else fireShooter();
+}
+
+function giveHint() {
+  if (!useHint(game)) {
+    if (game.coins >= 8) {
+      buyItem(game, "hint");
+      useHint(game);
+    } else {
+      showToast("Buy a hint in the shop first.");
+      return;
+    }
+  }
+  const near = field.nearest(camera.position);
+  if (!near) {
+    showToast("No missing lizards are nearby.");
+    return;
+  }
+  const place = near.lizard.high ? "up high in a tree or on a rock" : "on the forest floor";
+  hintBanner.hidden = false;
+  hintBanner.textContent = `Hint: ${near.lizard.species.name} is ${place}, about ${Math.round(near.dist)} m away.`;
+  hintTime = 8;
+  saveGame(game);
+  updateHud();
+}
+
+function setupFlashlight() {
+  if (flashlight) camera.remove(flashlight);
+  const stats = flashlightStats(game.gear.flashlight);
+  flashlight = new THREE.SpotLight("#ffe9b8", lightOn ? stats.intensity * 6 : 0, stats.distance + 8, 0.62, 0.35, 1.1);
+  flashlight.position.set(0, 0, 0);
+  flashlight.target.position.set(0, 0, -1);
+  camera.add(flashlight);
+  camera.add(flashlight.target);
+}
+
+function startWorld() {
+  while (scene.children.length) scene.remove(scene.children[0]);
+  scene.add(camera);
+  const diff = difficultyOf(game);
+  world = createWorld(scene, diff);
+  player = createPlayer(camera, canvas, world);
+  field = createLizardField(scene, world, game);
+  setupFlashlight();
+  lastZoo = 0;
+  lastHouse = 0;
+  refreshZoo();
+  projectiles = [];
+}
+
+function beginPlay(fromSave) {
+  if (!fromSave) game = createNewGame(selectedDifficulty());
+  playing = true;
+  startScreen.hidden = true;
+  hud.hidden = false;
+  startWorld();
+  updateHud();
+  saveGame(game);
+  showToast("The forest is dark. Use the flashlight and look for lizards on the floor and in the trees.");
+}
+
+function updateTargetText() {
+  const stats = tool === "net" ? netStats(game.gear.net) : shooterStats(game.gear.shooter);
+  const lizard = field.aimed(camera, stats.range);
+  const target = document.getElementById("hud-target");
+  if (!lizard) {
+    const near = field.nearest(camera.position);
+    target.textContent = near && near.dist < 10
+      ? `Something rustles nearby (${Math.round(near.dist)} m). Look around, including up.`
+      : "No lizard in your sights.";
+    return;
+  }
+  const where = lizard.high ? "up high" : "on the floor";
+  target.textContent = `${lizard.species.name} · ${where}${lizard.hidden ? " · partly hidden" : ""}${lizard.state === "flee" ? " · fleeing" : ""}`;
+}
+
+function tick() {
+  const dt = Math.min(clock.getDelta(), 0.05);
+  if (playing && world && player && field) {
+    if (!panelOpen()) player.update(dt);
+    field.update(dt, camera.position, baitTime);
+    updateProjectiles(dt);
+    tickCare(game, dt);
+    baitTime = Math.max(0, baitTime - dt);
+    hintTime = Math.max(0, hintTime - dt);
+    if (hintTime <= 0) hintBanner.hidden = true;
+    if (toastTimer > 0) {
+      toastTimer -= dt;
+      if (toastTimer <= 0) toastEl.hidden = true;
+    }
+    updateTargetText();
+    refreshZoo();
+    if (Math.floor(performance.now() / 1000) !== Math.floor((performance.now() - dt * 1000) / 1000)) {
+      updateHud();
+      saveGame(game);
+    }
+  }
+  renderer.render(scene, camera);
+  requestAnimationFrame(tick);
+}
+
+window.addEventListener("resize", () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+document.getElementById("play-btn").addEventListener("click", () => beginPlay(false));
+document.getElementById("continue-btn").addEventListener("click", () => {
+  const saved = loadGame();
+  if (!saved) return;
+  game = saved;
+  beginPlay(true);
+});
+document.getElementById("howto-start-btn").addEventListener("click", () => openPanel("howto-panel"));
+document.getElementById("open-howto").addEventListener("click", () => openPanel("howto-panel"));
+document.getElementById("open-collection").addEventListener("click", () => {
+  renderCollection();
+  openPanel("collection-panel");
+});
+document.getElementById("open-care").addEventListener("click", () => {
+  renderCare();
+  openPanel("care-panel");
+});
+document.getElementById("open-shop").addEventListener("click", () => {
+  renderShop();
+  openPanel("shop-panel");
+});
+document.getElementById("open-create").addEventListener("click", () => openPanel("create-panel"));
+document.getElementById("tool-net").addEventListener("click", () => {
+  tool = "net";
+  updateHud();
+});
+document.getElementById("tool-shooter").addEventListener("click", () => {
+  tool = "shooter";
+  updateHud();
+});
+document.getElementById("tool-light").addEventListener("click", () => {
+  lightOn = !lightOn;
+  setupFlashlight();
+  updateHud();
+});
+
+document.querySelectorAll("[data-close]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    document.getElementById(btn.dataset.close).hidden = true;
+  });
+});
+
+document.getElementById("collection-search").addEventListener("input", renderCollection);
+document.getElementById("collection-filter").addEventListener("change", renderCollection);
+
+document.getElementById("care-list").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-care]");
+  if (!btn) return;
+  careFor(game, btn.dataset.id, btn.dataset.care);
+  renderCare();
+  refreshZoo();
+  updateHud();
+  saveGame(game);
+});
+
+document.getElementById("shop-list").addEventListener("click", (e) => {
+  const btn = e.target.closest("button[data-buy]");
+  if (!btn) return;
+  const result = buyItem(game, btn.dataset.buy);
+  if (!result.ok) {
+    showToast("You cannot buy that yet.");
+    return;
+  }
+  if (result.item.id === "hint") giveHint();
+  if (result.item.id === "bait" && useBait(game)) {
+    baitTime = 12;
+    showToast("Bait is down. Nearby lizards slow down.");
+  }
+  if (result.item.kind === "flashlight") setupFlashlight();
+  renderShop();
+  refreshZoo();
+  updateHud();
+  saveGame(game);
+  showToast(`Bought ${result.item.name}.`);
+});
+
+document.getElementById("create-form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const species = addPlayerSpecies(game, {
+    name: document.getElementById("create-name").value,
+    body: document.getElementById("create-body").value,
+    belly: document.getElementById("create-belly").value,
+    pattern: document.getElementById("create-pattern").value,
+    feature: document.getElementById("create-feature").value,
+    size: document.getElementById("create-size").value,
+  });
+  refreshZoo();
+  updateHud();
+  saveGame(game);
+  closePanels();
+  showToast(`${species.name} joined your collection and zoo.`);
+});
+
+function updatePreview() {
+  const body = document.getElementById("create-body").value;
+  const belly = document.getElementById("create-belly").value;
+  document.getElementById("create-preview").style.background = `linear-gradient(90deg, ${body}, ${belly})`;
+}
+["create-body", "create-belly"].forEach((id) => {
+  document.getElementById(id).addEventListener("input", updatePreview);
+});
+updatePreview();
+
+canvas.addEventListener("mousedown", (e) => {
+  if (e.button === 0 && playing && !panelOpen() && document.pointerLockElement === canvas) useCatch();
+});
+
+window.addEventListener("keydown", (e) => {
+  if (!playing) return;
+  const key = e.key.toLowerCase();
+  if (key === "1") {
+    tool = "net";
+    updateHud();
+  }
+  if (key === "2") {
+    tool = "shooter";
+    updateHud();
+  }
+  if (key === "l") {
+    lightOn = !lightOn;
+    setupFlashlight();
+    updateHud();
+  }
+  if (key === "e") useCatch();
+  if (key === "c") {
+    renderCollection();
+    openPanel("collection-panel");
+  }
+  if (key === "k") {
+    renderCare();
+    openPanel("care-panel");
+  }
+  if (key === "b") {
+    renderShop();
+    openPanel("shop-panel");
+  }
+  if (key === "m") openPanel("create-panel");
+  if (key === "h") openPanel("howto-panel");
+  if (key === "n") giveHint();
+});
+
+const saved = loadGame();
+if (saved) document.getElementById("continue-btn").hidden = false;
+
+window.__lizardGame = {
+  get ready() {
+    return playing;
+  },
+  snapshot() {
+    return {
+      playing,
+      difficulty: game.difficulty,
+      wave: game.wave,
+      catalog: game.catalog.length,
+      wildTotal: wildTotal(game),
+      wildCaught: wildCaughtCount(game),
+      coins: game.coins,
+      zoo: zooMeters(game),
+      house: houseMeters(game),
+      lizards: field ? field.lizards.length : 0,
+      highLizards: field ? field.lizards.filter((l) => l.high).length : 0,
+      floorLizards: field ? field.lizards.filter((l) => !l.high).length : 0,
+      gear: { ...game.gear },
+      lastWaveAdded: game.lastWaveAdded,
+    };
+  },
+  start(difficulty = "easy") {
+    const input = document.querySelector(`input[name="difficulty"][value="${difficulty}"]`);
+    if (input) input.checked = true;
+    beginPlay(false);
+  },
+  lookAtNearest() {
+    if (!field) return null;
+    const near = field.nearest(camera.position);
+    if (!near) return null;
+    const pos = near.lizard.mesh.position;
+    const dx = pos.x - camera.position.x;
+    const dy = pos.y - camera.position.y;
+    const dz = pos.z - camera.position.z;
+    player.state.yaw = Math.atan2(-dx, -dz);
+    player.state.pitch = Math.atan2(dy, Math.hypot(dx, dz));
+    camera.rotation.y = player.state.yaw;
+    camera.rotation.x = player.state.pitch;
+    return near.lizard.species.name;
+  },
+  walkTowardNearest() {
+    if (!field) return;
+    const near = field.nearest(camera.position);
+    if (!near) return;
+    const pos = near.lizard.mesh.position;
+    camera.position.x = pos.x + 1.6;
+    camera.position.z = pos.z + 1.8;
+    this.lookAtNearest();
+  },
+  goToZoo() {
+    camera.position.set(-16, 1.65, 27);
+    player.state.yaw = 0;
+    player.state.pitch = -0.08;
+    camera.rotation.y = 0;
+    camera.rotation.x = -0.08;
+  },
+  catchAimed() {
+    this.lookAtNearest();
+    const near = field.nearest(camera.position);
+    if (!near) return false;
+    return tryCatch(near.lizard, 0.4);
+  },
+  catchAllCurrentSet() {
+    const missing = missingWild(game);
+    missing.forEach((species) => catchSpecies(game, species.id));
+    field.refresh();
+    refreshZoo();
+    updateHud();
+    saveGame(game);
+    return this.snapshot();
+  },
+  careFirst() {
+    const first = caughtLizards(game)[0];
+    if (!first) return null;
+    careFor(game, first.id, "feed");
+    careFor(game, first.id, "water");
+    careFor(game, first.id, "play");
+    refreshZoo();
+    updateHud();
+    return game.care[first.id];
+  },
+  buy(id) {
+    const result = buyItem(game, id);
+    refreshZoo();
+    updateHud();
+    return result;
+  },
+  open(id) {
+    if (id === "collection-panel") renderCollection();
+    if (id === "care-panel") renderCare();
+    if (id === "shop-panel") renderShop();
+    openPanel(id);
+  },
+  createSpecies(spec) {
+    return addPlayerSpecies(game, spec);
+  },
+};
+
+tick();
